@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/hugowetterberg/psync/internal/gen/psync/local/v1/localv1connect"
+	"github.com/hugowetterberg/psync/internal/remoteadmin"
 )
 
 // BaseURL is the base URL clients use on the socket. The host is ignored,
@@ -36,17 +37,49 @@ type Clients struct {
 	Rules   localv1connect.RuleServiceClient
 	Status  localv1connect.StatusServiceClient
 	Folders localv1connect.FolderServiceClient
+	// Admin and Conflicts serve remote admin's grants and audit log, and
+	// file sync's conflicts.
+	Admin     localv1connect.AdminServiceClient
+	Conflicts localv1connect.ConflictServiceClient
 }
 
 // NewClients creates local API clients for the daemon at socketPath.
 func NewClients(socketPath string) Clients {
-	hc := HTTPClient(socketPath)
+	return newClients(HTTPClient(socketPath))
+}
 
+// NewRemoteClients creates local API clients whose calls the daemon at
+// socketPath forwards to the peer peerID, which must have granted that
+// daemon admin. Granting and revoking admin are refused remotely.
+func NewRemoteClients(socketPath, peerID string) Clients {
+	hc := HTTPClient(socketPath)
+	hc.Transport = remoteTransport{peer: peerID, next: hc.Transport}
+
+	return newClients(hc)
+}
+
+// remoteTransport names the peer a call is for.
+type remoteTransport struct {
+	peer string
+	next http.RoundTripper
+}
+
+func (t remoteTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set(remoteadmin.Header, t.peer)
+
+	return t.next.RoundTrip(r) //nolint:wrapcheck // a transport passes errors on
+}
+
+func newClients(hc *http.Client) Clients {
 	return Clients{
 		Daemon:  localv1connect.NewDaemonServiceClient(hc, BaseURL),
 		Peers:   localv1connect.NewPeerServiceClient(hc, BaseURL),
 		Rules:   localv1connect.NewRuleServiceClient(hc, BaseURL),
 		Status:  localv1connect.NewStatusServiceClient(hc, BaseURL),
 		Folders: localv1connect.NewFolderServiceClient(hc, BaseURL),
+
+		Admin:     localv1connect.NewAdminServiceClient(hc, BaseURL),
+		Conflicts: localv1connect.NewConflictServiceClient(hc, BaseURL),
 	}
 }

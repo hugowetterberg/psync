@@ -103,7 +103,10 @@ type Peer struct {
 	// Why the last connection attempt failed, if it did.
 	LastError string `protobuf:"bytes,11,opt,name=last_error,json=lastError,proto3" json:"last_error,omitempty"`
 	// When the pairing request was made or received.
-	RequestedAt   *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=requested_at,json=requestedAt,proto3" json:"requested_at,omitempty"`
+	RequestedAt *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=requested_at,json=requestedAt,proto3" json:"requested_at,omitempty"`
+	// This machine accepts remote admin calls from the peer (see
+	// AdminService.GrantAdmin).
+	Admin         bool `protobuf:"varint,13,opt,name=admin,proto3" json:"admin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -222,6 +225,13 @@ func (x *Peer) GetRequestedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Peer) GetAdmin() bool {
+	if x != nil {
+		return x.Admin
+	}
+	return false
+}
+
 type ProbePeerRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Addresses     []string               `protobuf:"bytes,1,rep,name=addresses,proto3" json:"addresses,omitempty"`
@@ -325,7 +335,11 @@ type AddPeerRequest struct {
 	Addresses []string               `protobuf:"bytes,1,rep,name=addresses,proto3" json:"addresses,omitempty"`
 	// The fingerprint to pin, as ProbePeer reported it and the user
 	// confirmed. The peer is refused if it presents another certificate.
-	Id            string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	Id string `protobuf:"bytes,2,opt,name=id,proto3" json:"id,omitempty"`
+	// Also grant the peer admin on this machine. Only honoured on a call
+	// made on this machine's own socket: a forwarded call that sets it is
+	// refused, so that an admin peer cannot mint further admins.
+	GrantAdmin    bool `protobuf:"varint,3,opt,name=grant_admin,json=grantAdmin,proto3" json:"grant_admin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -374,6 +388,13 @@ func (x *AddPeerRequest) GetId() string {
 	return ""
 }
 
+func (x *AddPeerRequest) GetGrantAdmin() bool {
+	if x != nil {
+		return x.GrantAdmin
+	}
+	return false
+}
+
 type AddPeerResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Peer          *Peer                  `protobuf:"bytes,1,opt,name=peer,proto3" json:"peer,omitempty"`
@@ -419,8 +440,11 @@ func (x *AddPeerResponse) GetPeer() *Peer {
 }
 
 type AcceptPeerRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Also grant the peer admin on this machine; as for AddPeerRequest, a
+	// forwarded call that sets it is refused.
+	GrantAdmin    bool `protobuf:"varint,2,opt,name=grant_admin,json=grantAdmin,proto3" json:"grant_admin,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -460,6 +484,13 @@ func (x *AcceptPeerRequest) GetId() string {
 		return x.Id
 	}
 	return ""
+}
+
+func (x *AcceptPeerRequest) GetGrantAdmin() bool {
+	if x != nil {
+		return x.GrantAdmin
+	}
+	return false
 }
 
 type AcceptPeerResponse struct {
@@ -696,7 +727,7 @@ var File_psync_local_v1_peers_proto protoreflect.FileDescriptor
 
 const file_psync_local_v1_peers_proto_rawDesc = "" +
 	"\n" +
-	"\x1apsync/local/v1/peers.proto\x12\x0epsync.local.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc9\x03\n" +
+	"\x1apsync/local/v1/peers.proto\x12\x0epsync.local.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xdf\x03\n" +
 	"\x04Peer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12/\n" +
@@ -711,19 +742,24 @@ const file_psync_local_v1_peers_proto_rawDesc = "" +
 	" \x01(\bR\fneedsUpgrade\x12\x1d\n" +
 	"\n" +
 	"last_error\x18\v \x01(\tR\tlastError\x12=\n" +
-	"\frequested_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\vrequestedAt\"0\n" +
+	"\frequested_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\vrequestedAt\x12\x14\n" +
+	"\x05admin\x18\r \x01(\bR\x05admin\"0\n" +
 	"\x10ProbePeerRequest\x12\x1c\n" +
 	"\taddresses\x18\x01 \x03(\tR\taddresses\"=\n" +
 	"\x11ProbePeerResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
-	"\aaddress\x18\x02 \x01(\tR\aaddress\">\n" +
+	"\aaddress\x18\x02 \x01(\tR\aaddress\"_\n" +
 	"\x0eAddPeerRequest\x12\x1c\n" +
 	"\taddresses\x18\x01 \x03(\tR\taddresses\x12\x0e\n" +
-	"\x02id\x18\x02 \x01(\tR\x02id\";\n" +
+	"\x02id\x18\x02 \x01(\tR\x02id\x12\x1f\n" +
+	"\vgrant_admin\x18\x03 \x01(\bR\n" +
+	"grantAdmin\";\n" +
 	"\x0fAddPeerResponse\x12(\n" +
-	"\x04peer\x18\x01 \x01(\v2\x14.psync.local.v1.PeerR\x04peer\"#\n" +
+	"\x04peer\x18\x01 \x01(\v2\x14.psync.local.v1.PeerR\x04peer\"D\n" +
 	"\x11AcceptPeerRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\">\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
+	"\vgrant_admin\x18\x02 \x01(\bR\n" +
+	"grantAdmin\">\n" +
 	"\x12AcceptPeerResponse\x12(\n" +
 	"\x04peer\x18\x01 \x01(\v2\x14.psync.local.v1.PeerR\x04peer\"#\n" +
 	"\x11ForgetPeerRequest\x12\x0e\n" +

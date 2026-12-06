@@ -63,6 +63,9 @@ message Peer {
   string last_error = 11;
   // When the pairing request was made or received.
   google.protobuf.Timestamp requested_at = 12;
+  // This machine accepts remote admin calls from the peer (see
+  // AdminService.GrantAdmin).
+  bool admin = 13;
 }
 
 message ProbePeerRequest {
@@ -81,6 +84,10 @@ message AddPeerRequest {
   // The fingerprint to pin, as ProbePeer reported it and the user
   // confirmed. The peer is refused if it presents another certificate.
   string id = 2;
+  // Also grant the peer admin on this machine. Only honoured on a call
+  // made on this machine's own socket: a forwarded call that sets it is
+  // refused, so that an admin peer cannot mint further admins.
+  bool grant_admin = 3;
 }
 
 message AddPeerResponse {
@@ -89,6 +96,9 @@ message AddPeerResponse {
 
 message AcceptPeerRequest {
   string id = 1;
+  // Also grant the peer admin on this machine; as for AddPeerRequest, a
+  // forwarded call that sets it is refused.
+  bool grant_admin = 2;
 }
 
 message AcceptPeerResponse {

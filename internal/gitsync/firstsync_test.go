@@ -38,6 +38,13 @@ func TestFirstSyncOfAnExistingRepository(t *testing.T) {
 	b.commit("notes.txt", "b's notes\n", "b's branch", 3)
 	b.run("checkout", "-q", "main")
 
+	// The harness registers the folders before the trees exist, so the
+	// engine's first scan may have run on an empty folder, or in the
+	// middle of the copy. Index both trees as they now stand, as a first
+	// scan of a folder registered with its contents in place would.
+	a.scan()
+	b.scan()
+
 	pairAll(t, a, b)
 	sameRepo(t, a, b)
 

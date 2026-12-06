@@ -115,6 +115,10 @@ it cannot tell a person from a program that allocates a terminal.
 forgotten peer that still has this machine approved will ask to pair again
 on its next connection, which shows as a new pending request.
 
+A headless machine is administered from another machine once it has
+granted that machine admin with `psync peer grant-admin`; see
+[remote-admin.md](remote-admin.md).
+
 ### The peer listener
 
 The daemon listens for peers on `:8486`, every interface, so a Tailscale

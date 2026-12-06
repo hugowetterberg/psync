@@ -136,6 +136,15 @@ func TestActivateAndSyncDirectory(t *testing.T) {
 		})
 	})
 
+	// Let b fetch the first version before changing it: a fetch that
+	// finds the file changed under it makes a rescan gen itself, and that
+	// rescan would take the change from the sync_directory call below.
+	eventually(t, "b has the first version", func() bool {
+		got, _ := b.read("gen/data.json")
+
+		return got == `{"v": 1}`
+	})
+
 	a.write("gen/data.json", `{"v": 2}`)
 
 	st := call[mcpserver.SyncStatus](a, "sync_directory", map[string]any{

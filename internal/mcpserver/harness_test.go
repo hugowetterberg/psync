@@ -83,6 +83,19 @@ func (p *peer) start(cfg config.Config) {
 
 	must(p.t, p.Daemon.Activity().SyncFolders(ctx))
 
+	// The folder takes part in sync only after the engine's first complete
+	// scan of it (docs/first-sync.md). Wake the engine so it runs that scan
+	// now, and wait for it, so the scan cannot land in the middle of a test
+	// and pick up changes the test means a tool to find.
+	p.Daemon.Sync().Wake()
+
+	eventually(p.t, p.name+"'s folder is ready", func() bool {
+		ready, err := p.Daemon.Sync().FolderReady(ctx, folderID)
+		must(p.t, err)
+
+		return ready
+	})
+
 	p.session = connect(p.t, p.MCPURL())
 }
 

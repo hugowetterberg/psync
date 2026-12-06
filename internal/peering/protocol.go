@@ -18,9 +18,12 @@ import (
 //   - 2: SyncService, the file sync stream.
 //   - 3: GitService, git-aware sync; file sync carries a repository's
 //     config, hooks and info, and deletes projects as a whole.
+//   - 4: the forwarded admin service (internal/remoteadmin), which carries
+//     local API calls; within version 4 they change only additively, as
+//     the local API's psync.local.v1 does.
 const (
 	ProtocolMin uint32 = 1
-	ProtocolMax uint32 = 3
+	ProtocolMax uint32 = 4
 )
 
 // DefaultProtocols is the range this build speaks.

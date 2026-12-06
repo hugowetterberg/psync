@@ -51,6 +51,11 @@ func (s *PeerService) AddPeer(
 		return nil, peerError(err)
 	}
 
+	p, err = s.grantOnApproval(ctx, p, req.GetGrantAdmin())
+	if err != nil {
+		return nil, err
+	}
+
 	return &localv1.AddPeerResponse{Peer: s.peerProto(p)}, nil
 }
 
@@ -63,7 +68,32 @@ func (s *PeerService) AcceptPeer(
 		return nil, peerError(err)
 	}
 
+	p, err = s.grantOnApproval(ctx, p, req.GetGrantAdmin())
+	if err != nil {
+		return nil, err
+	}
+
 	return &localv1.AcceptPeerResponse{Peer: s.peerProto(p)}, nil
+}
+
+// grantOnApproval grants admin to a peer just approved, when the caller
+// chose to. A forwarded call never gets here with grant set: the
+// receiving end of remote admin refuses it first.
+func (s *PeerService) grantOnApproval(
+	ctx context.Context, p peering.Peer, grant bool,
+) (peering.Peer, error) {
+	if !grant {
+		return p, nil
+	}
+
+	err := s.peers.GrantAdmin(ctx, p.ID)
+	if err != nil {
+		return p, peerError(err)
+	}
+
+	p.Admin = true
+
+	return p, nil
 }
 
 // ForgetPeer implements localv1connect.PeerServiceHandler.
@@ -111,6 +141,7 @@ func (s *PeerService) peerProto(p peering.Peer) *localv1.Peer {
 		NeedsUpgrade:    p.NeedsUpgrade(s.peers.Protocols()),
 		LastError:       p.LastError,
 		RequestedAt:     timestamppb.New(p.RequestedAt),
+		Admin:           p.Admin,
 	}
 
 	switch p.State() {
@@ -144,7 +175,8 @@ func peerError(err error) error {
 		code = connect.CodeInvalidArgument
 	case errors.Is(err, peering.ErrUnknownPeer):
 		code = connect.CodeNotFound
-	case errors.Is(err, peering.ErrNotPending):
+	case errors.Is(err, peering.ErrNotPending),
+		errors.Is(err, peering.ErrNotApproved):
 		code = connect.CodeFailedPrecondition
 	case errors.Is(err, peering.ErrUnreachable):
 		code = connect.CodeUnavailable

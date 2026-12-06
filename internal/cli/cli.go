@@ -23,7 +23,6 @@ import (
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 	"github.com/hugowetterberg/psync/internal/gitsync"
 	"github.com/hugowetterberg/psync/internal/identity"
-	"github.com/hugowetterberg/psync/internal/localapi"
 	"github.com/hugowetterberg/psync/internal/logging"
 	"github.com/hugowetterberg/psync/internal/peering"
 	"github.com/hugowetterberg/psync/internal/systemd"
@@ -82,11 +81,19 @@ func Command() *cli.Command {
 				Usage:   "local API socket (default $XDG_RUNTIME_DIR/psync/psync.sock)",
 				Sources: cli.EnvVars(config.EnvSocket),
 			},
+			&cli.StringFlag{
+				Name: "remote",
+				Usage: "run the command on this peer (an ID prefix, as 'psync peer list' shows it) " +
+					"instead of this machine; the peer must have granted this machine admin",
+				Sources: cli.EnvVars("PSYNC_REMOTE"),
+			},
 		},
 		ExitErrHandler: func(context.Context, *cli.Command, error) {
 			// Main reports errors and picks the exit status.
 		},
 		Commands: []*cli.Command{
+			auditCommand(),
+			conflictCommand(),
 			daemonCommand(),
 			folderCommand(),
 			historyCommand(),
@@ -226,16 +233,14 @@ func infoCommand() *cli.Command {
 		Name:  "info",
 		Usage: "show what the running daemon reports about itself",
 		Action: func(ctx context.Context, cmd *cli.Command) error {
-			cfg, err := resolveConfig(cmd)
+			client, err := clients(cmd)
 			if err != nil {
 				return err
 			}
 
-			client := localapi.NewClients(cfg.SocketPath)
-
 			info, err := client.Daemon.GetInfo(ctx, &localv1.GetInfoRequest{})
 			if err != nil {
-				return fmt.Errorf("ask the daemon on %s: %w", cfg.SocketPath, err)
+				return fmt.Errorf("ask the daemon: %w", err)
 			}
 
 			w := cmd.Root().Writer

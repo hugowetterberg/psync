@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -32,6 +33,7 @@ import (
 	"github.com/hugowetterberg/psync/internal/localapi"
 	"github.com/hugowetterberg/psync/internal/mcpserver"
 	"github.com/hugowetterberg/psync/internal/peering"
+	"github.com/hugowetterberg/psync/internal/remoteadmin"
 	"github.com/hugowetterberg/psync/internal/rules"
 	"github.com/hugowetterberg/psync/internal/rulesync"
 	"github.com/hugowetterberg/psync/internal/scanner"
@@ -105,6 +107,7 @@ type Daemon struct {
 
 	statusOpts status.Options
 	folders    *localapi.FolderService
+	audit      *remoteadmin.Audit
 
 	// mcpListener and mcpServer serve MCP on loopback.
 	mcpListener net.Listener
@@ -173,6 +176,7 @@ func Open(ctx context.Context, opts Options) (_ *Daemon, outErr error) {
 
 	d.db = conn
 	d.index = index.New(conn)
+	d.audit = remoteadmin.NewAudit(conn)
 
 	// Rule changes are versioned under this machine's ID, so the
 	// identity comes before the rule store.
@@ -452,27 +456,47 @@ func (d *Daemon) listen(ctx context.Context) error {
 		return fmt.Errorf("restrict socket mode: %w", err)
 	}
 
-	mux := http.NewServeMux()
-
 	handlerOpts := []connect.HandlerOption{
 		connect.WithReadMaxBytes(localapi.MaxMessageBytes),
 	}
 
-	mux.Handle(localv1connect.NewDaemonServiceHandler(
-		localapi.NewDaemonService(d.info), handlerOpts...))
-	mux.Handle(localv1connect.NewPeerServiceHandler(
-		localapi.NewPeerService(d.peers), handlerOpts...))
-	mux.Handle(localv1connect.NewRuleServiceHandler(
-		localapi.NewRuleService(d.rules, d.index), handlerOpts...))
-	mux.Handle(localv1connect.NewStatusServiceHandler(
-		localapi.NewStatusService(d.info,
-			status.New(d.index, d.activity, d.sync, d.peers, d.statusOpts),
-			history.NewStore(d.db), d.peers), handlerOpts...))
+	daemonSvc := localapi.NewDaemonService(d.info)
+	peerSvc := localapi.NewPeerService(d.peers)
+	ruleSvc := localapi.NewRuleService(d.rules, d.index)
+	statusSvc := localapi.NewStatusService(d.info,
+		status.New(d.index, d.activity, d.sync, d.peers, d.statusOpts),
+		history.NewStore(d.db), d.peers)
 	d.folders = localapi.NewFolderService(d.index, d.scanner, d.activity, d.sync, d.logger)
-	mux.Handle(localv1connect.NewFolderServiceHandler(d.folders, handlerOpts...))
+	adminSvc := localapi.NewAdminService(d.peers, d.audit)
+	conflictSvc := localapi.NewConflictService(d.sync)
+
+	// The local API is mounted twice: on the socket, and as the admin
+	// mount on the peer listener, where peers this machine granted admin
+	// reach it (see internal/remoteadmin).
+	localMux := func(opts ...connect.HandlerOption) *http.ServeMux {
+		mux := http.NewServeMux()
+
+		mux.Handle(localv1connect.NewDaemonServiceHandler(daemonSvc, opts...))
+		mux.Handle(localv1connect.NewPeerServiceHandler(peerSvc, opts...))
+		mux.Handle(localv1connect.NewRuleServiceHandler(ruleSvc, opts...))
+		mux.Handle(localv1connect.NewStatusServiceHandler(statusSvc, opts...))
+		mux.Handle(localv1connect.NewFolderServiceHandler(d.folders, opts...))
+		mux.Handle(localv1connect.NewAdminServiceHandler(adminSvc, opts...))
+		mux.Handle(localv1connect.NewConflictServiceHandler(conflictSvc, opts...))
+
+		return mux
+	}
+
+	adminServer := remoteadmin.NewServer(d.peers, d.audit, d.logger)
+	d.peers.HandleApproved(adminServer.Handler(localMux(slices.Concat(handlerOpts,
+		[]connect.HandlerOption{connect.WithInterceptors(adminServer.Interceptor())})...)))
+
+	// Only the socket forwards: a call that came from a peer is never
+	// forwarded again.
+	forwarder := remoteadmin.NewForwarder(d.peers, d.logger)
 
 	d.server = &http.Server{
-		Handler:           mux,
+		Handler:           forwarder.Wrap(localMux(handlerOpts...)),
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          slog.NewLogLogger(d.logger.Handler(), slog.LevelWarn),
 	}
@@ -575,6 +599,11 @@ func (d *Daemon) Config() config.Config {
 // Peers is the daemon's peer service.
 func (d *Daemon) Peers() *peering.Service {
 	return d.peers
+}
+
+// Audit is the audit log of remote admin calls peers made here.
+func (d *Daemon) Audit() *remoteadmin.Audit {
+	return d.audit
 }
 
 // Info describes the daemon as the local API reports it.

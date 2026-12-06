@@ -288,9 +288,11 @@ elsewhere in the meantime come back.
 - Until a rule change has reached a machine, the two can disagree about
   what is ignored. An entry a machine ignores is acknowledged without
   being stored.
-- Opting out and in have commands (see [status.md](status.md)); the
-  trash and conflicts are reachable over MCP (see [mcp.md](mcp.md)) and
-  through `filesync.Engine`, not yet through the local API.
+- Opting out and in have commands (see [status.md](status.md)). Conflicts
+  are listed and resolved over MCP (see [mcp.md](mcp.md)), through the
+  local API's `ConflictService` and with `psync conflict` (see
+  [remote-admin.md](remote-admin.md)). The trash is reachable over MCP
+  and through `filesync.Engine`, not yet through the local API.
   Restoring from the trash and resolving a conflict write into the tree
   without telling the watcher, so those writes count as the user's
   activity.

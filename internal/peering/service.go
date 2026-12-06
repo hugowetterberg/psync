@@ -117,6 +117,7 @@ type Service struct {
 
 	hookMu      sync.Mutex
 	forgetHooks []func(id string)
+	revokeHooks []func(id string)
 
 	// contactMu serialises contacting one peer at a time, so that the
 	// loop and an operation from the local API don't race.

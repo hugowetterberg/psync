@@ -96,6 +96,10 @@ it.
 - `internal/history`: the change history of a project, written by file
   sync's apply and read by `psync history`. See [status.md](status.md).
 - `internal/status`: gathers what `psync status` reports.
+- `internal/remoteadmin`: forwarding local API calls to a peer, and the
+  receiving end: the admin mount, its per-call grant check, cutting off
+  calls when a grant goes, and the audit log. See
+  [remote-admin.md](remote-admin.md).
 - `internal/localapi`: local API service implementations and the client.
 - `internal/mcpserver`: the MCP server on loopback: its tools, the `Host`
   and cross-origin checks, and the conflict diff. See [mcp.md](mcp.md).
@@ -430,17 +434,38 @@ it:
 - The peer protocol range is `peering.ProtocolMin`..`ProtocolMax`. Raise
   `ProtocolMax` when a peer API change needs both sides to know about it,
   and `ProtocolMin` only when dropping support for an old version. Version
-  2 added `SyncService`, version 3 `GitService`; a subsystem that needs a
-  version checks the negotiated one before it dials
-  (`filesync.MinProtocol`, `gitsync.MinProtocol`).
+  2 added `SyncService`, version 3 `GitService`, version 4 the admin
+  mount; a subsystem that needs a version checks the negotiated one before
+  it dials (`filesync.MinProtocol`, `gitsync.MinProtocol`,
+  `remoteadmin.MinProtocol`).
 - A subsystem's peer service is mounted with
   `peering.Service.HandleApproved`, dials with `StreamClient` and
   `BaseURL`, and learns of a forgotten peer through `OnForget`. Approval is
   checked when a call starts, so a long-lived stream must end itself when
   its peer is forgotten.
 - The local API (unix socket, plain HTTP/1.1) keeps to unary and
-  server-streaming RPCs. Register its services on the mux in
-  `daemon.listen`, and add a client to `localapi.Clients`.
+  server-streaming RPCs. Register its services in `localMux` in
+  `daemon.listen`, and add a client to `localapi.Clients` (which
+  `NewRemoteClients` then covers too).
+- **The local API is mounted twice**: on the socket, behind the
+  `remoteadmin.Forwarder`, and on the peer listener as the admin mount,
+  with the `remoteadmin.Server` interceptor. A service registered in
+  `localMux` is therefore remotely administrable by every peer granted
+  admin, and needs nothing more for it. Something that must only ever be
+  done on the machine itself goes in `remoteadmin.LocalOnly` (by
+  procedure), or in `grantsAdmin` when only some requests of a procedure
+  are (a flag on the message); tests in `internal/remoteadmin` cover both
+  ends refusing it.
+- Never wrap a handler reachable from a peer in the `Forwarder`, and never
+  give the admin mount's handlers to the socket: the first breaks the
+  single hop, the second skips the grant check and the audit log.
+- Every place that calls a peer with this daemon's identity on a local
+  caller's behalf carries a comment saying why that is safe (see
+  `remoteadmin.Forwarder.forward`).
+- A streaming handler on the local API ends when its context is
+  cancelled; that is how a revoked grant cuts off a stream on the admin
+  mount, so never run a stream's work on a context detached from the
+  call's.
 
 ## Tests with several daemons
 
@@ -484,6 +509,24 @@ Instances stop when the test ends, or with `Stop()`.
   limit, so that tests need not write 100 MB files.
 - `daemontest.WithStatus` tunes what `psync status` reports, such as the
   age at which a lock file counts as stale.
+- `localapi.NewRemoteClients(a.Config.SocketPath, b.ID())` gives clients
+  whose calls `a` forwards to `b`, as `psync --remote` does; `b` must have
+  granted `a` admin (`b.Client.Admin.GrantAdmin`). Tests that go around
+  the forwarder, as a compromised peer would, dial the admin mount with
+  `a.Daemon.Peers().StreamClient(b.ID())` and
+  `peering.BaseURL(b.PeerAddr()) + remoteadmin.PathPrefix`.
+- **Wait for a folder's first scan.** A harness that registers a parent
+  folder with `Index().AddFolder` bypasses `FolderService`, so nothing
+  wakes the engine: call `inst.Daemon.Sync().Wake()` and wait for
+  `Sync().FolderReady` before the test starts asserting, or the first scan
+  lands in the middle of it. A harness that registers the folder before
+  the tree exists, and a test that then builds the tree, scans it
+  (`peer.scan()`) before pairing: the first scan may have run on the empty
+  folder, and an unindexed file the peer has looks new and is fetched.
+- When a test changes a file and then expects a scan to find the change,
+  let the peers settle on the previous version first: a peer fetching the
+  old version finds it changed and makes the engine rescan that
+  directory, which takes the change before the scan the test calls.
 - A test that replaces the migrations keeps the real ones and adds to
   them: the daemon needs its schema to start.
 - Extend `daemontest` with options as subsystems arrive (listener addresses,
@@ -539,6 +582,11 @@ When a merge conflicts:
   start, stop and close block.
 - Two branches can each add a package-level name to the same package
   without a textual conflict; `go vet ./...` finds the clash.
+- Two branches can each raise `peering.ProtocolMax` to the same number
+  without a textual conflict. Give the later one the next version, and
+  move its subsystem's `MinProtocol` with it.
+- A merge can turn a timing-dependent test flaky without failing it
+  once. Run the packages the merge touched with `-count=10` or more.
 - After the merge, run every check under [Checks](#checks), including the
   `CGO_ENABLED=0` build, and fix breakage in a separate commit on `main`.
 

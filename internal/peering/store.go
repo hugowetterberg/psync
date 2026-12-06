@@ -66,6 +66,8 @@ type Peer struct {
 	// Addresses in the order they are tried: the last that worked
 	// first, then by source.
 	Addresses []Address
+	// Admin: this machine accepts remote admin calls from the peer.
+	Admin bool
 }
 
 // State derives the peer's approval state.
@@ -167,6 +169,11 @@ func (s *Store) Get(ctx context.Context, id string) (Peer, error) {
 
 	p.Addresses = addrs
 
+	p.Admin, err = s.IsAdmin(ctx, id)
+	if err != nil {
+		return Peer{}, err
+	}
+
 	return p, nil
 }
 
@@ -196,11 +203,18 @@ func (s *Store) List(ctx context.Context) ([]Peer, error) {
 		return nil, fmt.Errorf("list peers: %w", err)
 	}
 
+	admins, err := s.admins(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	for i := range peers {
 		peers[i].Addresses, err = s.addresses(ctx, peers[i].ID)
 		if err != nil {
 			return nil, err
 		}
+
+		peers[i].Admin = admins[peers[i].ID] && peers[i].Approved
 	}
 
 	return peers, nil

@@ -41,18 +41,58 @@ func peerCommand() *cli.Command {
 			peerAddCommand(),
 			peerAcceptCommand(),
 			peerForgetCommand(),
+			peerGrantAdminCommand(),
 			peerListCommand(),
+			peerRevokeAdminCommand(),
 		},
 	}
 }
 
+// clients returns clients for the daemon on this machine's socket, or,
+// with --remote, clients whose calls that daemon forwards to the peer.
 func clients(cmd *cli.Command) (localapi.Clients, error) {
 	cfg, err := resolveConfig(cmd)
 	if err != nil {
 		return localapi.Clients{}, err
 	}
 
-	return localapi.NewClients(cfg.SocketPath), nil
+	local := localapi.NewClients(cfg.SocketPath)
+
+	remote := cmd.String("remote")
+	if remote == "" {
+		return local, nil
+	}
+
+	// The prefix names one of this machine's own peers.
+	p, err := resolvePeer(context.Background(), local, remote, false)
+	if err != nil {
+		return localapi.Clients{}, fmt.Errorf("--remote: %w", err)
+	}
+
+	return localapi.NewRemoteClients(cfg.SocketPath, p.GetId()), nil
+}
+
+// ErrLocalOnly is returned by commands that are only ever run on the
+// machine they change.
+var ErrLocalOnly = errors.New("granting and revoking admin is done only on the machine itself; " +
+	"run the command there, without --remote")
+
+func localOnly(cmd *cli.Command) error {
+	if cmd.String("remote") != "" {
+		return ErrLocalOnly
+	}
+
+	return nil
+}
+
+// grantAdminFlag is the --grant-admin flag of the commands that approve a
+// peer.
+func grantAdminFlag() cli.Flag {
+	return &cli.BoolFlag{
+		Name: "grant-admin",
+		Usage: "also let the peer administer this machine remotely " +
+			"(only on this machine, not with --remote)",
+	}
 }
 
 func peerAddCommand() *cli.Command {
@@ -68,11 +108,19 @@ func peerAddCommand() *cli.Command {
 				Name:  "id",
 				Usage: "the fingerprint you expect, as 'psync info' shows it on that machine",
 			},
+			grantAdminFlag(),
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			addrs := cmd.Args().Slice()
 			if len(addrs) == 0 {
 				return errors.New("give at least one address")
+			}
+
+			if cmd.Bool("grant-admin") {
+				err := localOnly(cmd)
+				if err != nil {
+					return err
+				}
 			}
 
 			in, err := terminalInput(cmd)
@@ -112,8 +160,9 @@ func peerAddCommand() *cli.Command {
 			}
 
 			res, err := c.Peers.AddPeer(ctx, &localv1.AddPeerRequest{
-				Addresses: addrs,
-				Id:        probe.GetId(),
+				Addresses:  addrs,
+				Id:         probe.GetId(),
+				GrantAdmin: cmd.Bool("grant-admin"),
 			})
 			if err != nil {
 				return fmt.Errorf("add peer: %w", err)
@@ -157,9 +206,17 @@ func peerAcceptCommand() *cli.Command {
 		ArgsUsage: "<id>",
 		Description: "The ID may be shortened to any unique prefix of at least four\n" +
 			"characters, as 'psync peer list' shows it.",
+		Flags: []cli.Flag{grantAdminFlag()},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			if cmd.Args().Len() != 1 {
 				return errors.New("give the ID of one pending peer")
+			}
+
+			if cmd.Bool("grant-admin") {
+				err := localOnly(cmd)
+				if err != nil {
+					return err
+				}
 			}
 
 			in, err := terminalInput(cmd)
@@ -187,7 +244,10 @@ func peerAcceptCommand() *cli.Command {
 				return err
 			}
 
-			res, err := c.Peers.AcceptPeer(ctx, &localv1.AcceptPeerRequest{Id: p.GetId()})
+			res, err := c.Peers.AcceptPeer(ctx, &localv1.AcceptPeerRequest{
+				Id:         p.GetId(),
+				GrantAdmin: cmd.Bool("grant-admin"),
+			})
 			if err != nil {
 				return fmt.Errorf("accept peer: %w", err)
 			}
@@ -304,8 +364,13 @@ func writePeerList(w io.Writer, res *localv1.ListPeersResponse) error {
 			seen = p.GetLastSeen().AsTime().Local().Format(time.DateTime)
 		}
 
+		state := stateName(p.GetState())
+		if p.GetAdmin() {
+			state += ", admin"
+		}
+
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
-			shortID(p.GetId()), orDash(p.GetName()), stateName(p.GetState()),
+			shortID(p.GetId()), orDash(p.GetName()), state,
 			proto, orDash(addr), seen)
 
 		if p.GetLastError() != "" {
