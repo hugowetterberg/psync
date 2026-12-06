@@ -111,12 +111,31 @@ func summary(t *testing.T, p *peer) *localv1.GetSyncSummaryResponse {
 // check's wait keeps going through the end of the scan and the reopened
 // streams that follow, until the peer has the files.
 func TestFirstScanIsNotInSync(t *testing.T) {
-	gate := newScanGate()
+	testFirstScanIsNotInSync(t, 0)
+}
 
-	a := startPeer(t, "a")
-	b := startHeldPeer(t, "b", gate, filesync.Options{})
+// TestFirstScanReconnectsAtOnce: the streams that the end of a first scan
+// closes are opened again at once, not at the next dial interval, which
+// here is longer than the in-sync check waits.
+func TestFirstScanReconnectsAtOnce(t *testing.T) {
+	testFirstScanIsNotInSync(t, 10*time.Minute)
+}
+
+func testFirstScanIsNotInSync(t *testing.T, dialInterval time.Duration) {
+	t.Helper()
+
+	gate := newScanGate()
+	opts := filesync.Options{DialInterval: dialInterval}
+
+	a := startPeerWith(t, "a", false, daemontest.WithSync(opts))
+	b := startHeldPeer(t, "b", gate, opts)
 
 	daemontest.Pair(t, a.Instance, b.Instance)
+
+	// Pairing does not wake the sync engines.
+	a.Daemon.Sync().Wake()
+	b.Daemon.Sync().Wake()
+
 	connected(t, a, b)
 
 	a.write("hello.txt", "hello from a")

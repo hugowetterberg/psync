@@ -132,6 +132,9 @@ type Engine struct {
 	floors   map[int64]int64
 	// firstScans holds the parent folders whose first scan is running.
 	firstScans map[int64]bool
+	// redialed is when each peer was last dialed at once after an open
+	// stream with it ended.
+	redialed map[string]time.Time
 	// applied holds the stat of every path that is in place but whose
 	// index row is not committed yet.
 	applied map[appliedKey]treefs.Stat
@@ -199,6 +202,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		locks:      make(map[int64]*sync.Mutex),
 		floors:     make(map[int64]int64),
 		firstScans: make(map[int64]bool),
+		redialed:   make(map[string]time.Time),
 		applied:    make(map[appliedKey]treefs.Stat),
 		progress:   make(chan struct{}),
 	}
@@ -547,12 +551,41 @@ func (e *Engine) dial(p peering.Peer) {
 		e.log.Log(e.ctx, level, "sync stream closed",
 			"peer", p.ID, "address", addr, "dialed", true, "err", err)
 
-		if established || errors.Is(err, errReplaced) ||
-			connect.CodeOf(err) == connect.CodeAborted {
-			// It worked, or the peer has a stream with us already.
+		if established {
+			// The stream worked until now. Either side may have
+			// closed it to open it again with a new hello, as at the
+			// end of a first scan or after an opt-out, so dial again
+			// now rather than at the next interval.
+			if e.redialNow(p.ID) {
+				e.Wake()
+			}
+
+			return
+		}
+
+		if errors.Is(err, errReplaced) || connect.CodeOf(err) == connect.CodeAborted {
+			// The peer has a stream with us already.
 			return
 		}
 	}
+}
+
+// redialNow reports whether a peer whose open stream ended may be dialed
+// again at once: at most once per dial interval, so that a peer that
+// closes every stream it accepts is not dialed in a tight loop.
+func (e *Engine) redialNow(peer string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	now := time.Now()
+
+	if last, ok := e.redialed[peer]; ok && now.Sub(last) < e.opts.DialInterval {
+		return false
+	}
+
+	e.redialed[peer] = now
+
+	return true
 }
 
 // peerForgotten ends the stream with a peer that was forgotten. Its

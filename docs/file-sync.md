@@ -60,7 +60,11 @@ done, the streams whose hello left it out are reopened (see
 update for a folder the hello left out is answered by closing the stream.
 
 - Either side may dial. When both do, the stream dialed by the smaller
-  peer ID is kept.
+  peer ID is kept. Peers without a stream are dialed every dial interval
+  (15 s); when a stream that was open ends, the side that dialed it dials
+  again at once, at most once per dial interval, so that a stream closed
+  to be reopened with a new hello, as at the end of a first scan, is not
+  down until the next interval.
 - `SyncHello` carries the sender's index ID and, per project, the last
   sequence number of the receiver's index it has made durable. The sender
   resumes after it if the index ID is still its own, and from the start
