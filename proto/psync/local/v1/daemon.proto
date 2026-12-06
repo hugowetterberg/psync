@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package psync.local.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// DaemonService is the local API's view of the daemon process itself. The
+// local API is served on the daemon's unix socket and keeps to unary and
+// server-streaming RPCs.
+service DaemonService {
+  // GetInfo describes the running daemon. It is cheap and has no side
+  // effects, so it doubles as a readiness check.
+  rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);
+}
+
+message GetInfoRequest {}
+
+message GetInfoResponse {
+  // Version of the psync binary.
+  string version = 1;
+  // Process ID of the daemon.
+  int32 pid = 2;
+  // State directory holding the database.
+  string state_dir = 3;
+  // Configuration directory.
+  string config_dir = 4;
+  // ID of the newest applied schema migration.
+  string schema_version = 5;
+  // When the daemon started.
+  google.protobuf.Timestamp started = 6;
+}

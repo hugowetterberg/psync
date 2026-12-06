@@ -1,0 +1,263 @@
+// Package cli is the psync command line: the daemon itself and the commands
+// that talk to it.
+//
+// Flags that locate an instance (--state-dir, --config-dir, --socket) are
+// global, and every flag has a PSYNC_* environment variable, so that a test
+// or a second instance can be pointed elsewhere wholesale.
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"slices"
+	"syscall"
+	"time"
+
+	"github.com/hugowetterberg/psync/internal/config"
+	"github.com/hugowetterberg/psync/internal/daemon"
+	"github.com/hugowetterberg/psync/internal/db"
+	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
+	"github.com/hugowetterberg/psync/internal/localapi"
+	"github.com/hugowetterberg/psync/internal/logging"
+	"github.com/hugowetterberg/psync/internal/systemd"
+	"github.com/hugowetterberg/psync/internal/version"
+	"github.com/urfave/cli/v3"
+)
+
+// Main runs the command line and returns the process exit status.
+func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	cmd := Command()
+	cmd.Writer = stdout
+	cmd.ErrWriter = stderr
+
+	err := cmd.Run(ctx, args)
+	if err == nil {
+		return 0
+	}
+
+	_, _ = fmt.Fprintf(stderr, "psync: %v\n", err)
+
+	if errors.Is(err, db.ErrSchemaTooNew) {
+		return systemd.ExitIncompatibleState
+	}
+
+	return 1
+}
+
+// Command builds the psync command tree.
+func Command() *cli.Command {
+	return &cli.Command{
+		Name:    "psync",
+		Usage:   "sync parent folders of projects between machines",
+		Version: version.Get(),
+		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:    "state-dir",
+				Usage:   "state directory (default $XDG_STATE_HOME/psync)",
+				Sources: cli.EnvVars(config.EnvStateDir),
+			},
+			&cli.StringFlag{
+				Name:    "config-dir",
+				Usage:   "configuration directory (default ~/.config/psync)",
+				Sources: cli.EnvVars(config.EnvConfigDir),
+			},
+			&cli.StringFlag{
+				Name:    "socket",
+				Usage:   "local API socket (default $XDG_RUNTIME_DIR/psync/psync.sock)",
+				Sources: cli.EnvVars(config.EnvSocket),
+			},
+		},
+		ExitErrHandler: func(context.Context, *cli.Command, error) {
+			// Main reports errors and picks the exit status.
+		},
+		Commands: []*cli.Command{
+			daemonCommand(),
+			infoCommand(),
+			systemdCommand(),
+		},
+	}
+}
+
+// resolveConfig reads the global location flags.
+func resolveConfig(cmd *cli.Command) (config.Config, error) {
+	cfg := config.Config{
+		StateDir:   cmd.String("state-dir"),
+		ConfigDir:  cmd.String("config-dir"),
+		SocketPath: cmd.String("socket"),
+	}
+
+	return cfg.Resolve()
+}
+
+func daemonCommand() *cli.Command {
+	return &cli.Command{
+		Name:  "daemon",
+		Usage: "run the psync daemon",
+		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:    "log-format",
+				Usage:   "auto, journal, text or json; auto uses the journal under systemd",
+				Value:   string(logging.FormatAuto),
+				Sources: cli.EnvVars("PSYNC_LOG_FORMAT"),
+			},
+			&cli.StringFlag{
+				Name:    "log-level",
+				Usage:   "debug, info, warn or error",
+				Value:   "info",
+				Sources: cli.EnvVars("PSYNC_LOG_LEVEL"),
+			},
+		},
+		Action: runDaemon,
+	}
+}
+
+func runDaemon(ctx context.Context, cmd *cli.Command) (outErr error) {
+	level, err := logging.ParseLevel(cmd.String("log-level"))
+	if err != nil {
+		return err
+	}
+
+	logger, closeLog, err := logging.New(logging.Options{
+		Format: logging.Format(cmd.String("log-format")),
+		Level:  level,
+		Stderr: cmd.Root().ErrWriter,
+	})
+	if err != nil {
+		return err
+	}
+
+	defer func() { _ = closeLog() }()
+
+	defer func() {
+		if outErr != nil {
+			logger.Error("daemon failed", "err", outErr)
+		}
+	}()
+
+	cfg, err := resolveConfig(cmd)
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	d, err := daemon.Open(ctx, daemon.Options{
+		Config: cfg,
+		Logger: logger,
+	})
+	if err != nil {
+		return err
+	}
+
+	err = systemd.Notify("READY=1")
+	if err != nil {
+		logger.Warn("could not notify systemd of readiness", "err", err)
+	}
+
+	err = d.Serve(ctx)
+
+	_ = systemd.Notify("STOPPING=1")
+
+	return err
+}
+
+func infoCommand() *cli.Command {
+	return &cli.Command{
+		Name:  "info",
+		Usage: "show what the running daemon reports about itself",
+		Action: func(ctx context.Context, cmd *cli.Command) error {
+			cfg, err := resolveConfig(cmd)
+			if err != nil {
+				return err
+			}
+
+			client := localapi.NewClients(cfg.SocketPath)
+
+			info, err := client.Daemon.GetInfo(ctx, &localv1.GetInfoRequest{})
+			if err != nil {
+				return fmt.Errorf("ask the daemon on %s: %w", cfg.SocketPath, err)
+			}
+
+			w := cmd.Root().Writer
+
+			_, err = fmt.Fprintf(w,
+				"version:        %s\npid:            %d\nstate dir:      %s\nconfig dir:     %s\nschema version: %s\nstarted:        %s\n",
+				info.GetVersion(), info.GetPid(), info.GetStateDir(),
+				info.GetConfigDir(), info.GetSchemaVersion(),
+				info.GetStarted().AsTime().Local().Format(time.RFC3339))
+			if err != nil {
+				return fmt.Errorf("write output: %w", err)
+			}
+
+			return nil
+		},
+	}
+}
+
+func systemdCommand() *cli.Command {
+	return &cli.Command{
+		Name:  "systemd",
+		Usage: "systemd integration",
+		Commands: []*cli.Command{
+			{
+				Name:  "unit",
+				Usage: "print the systemd user unit for the daemon",
+				Description: "Install it with:\n\n" +
+					"   psync systemd unit > ~/.config/systemd/user/psync.service\n" +
+					"   systemctl --user daemon-reload\n" +
+					"   systemctl --user enable --now psync\n\n" +
+					"Global location flags given to this command are written into the unit.\n" +
+					"On a headless machine, run 'loginctl enable-linger' so the unit runs\n" +
+					"without a login session.",
+				Flags: []cli.Flag{
+					&cli.StringFlag{
+						Name:  "exec",
+						Usage: "path of the psync binary (default: this binary)",
+					},
+				},
+				Action: func(_ context.Context, cmd *cli.Command) error {
+					exe := cmd.String("exec")
+					if exe == "" {
+						p, err := os.Executable()
+						if err != nil {
+							return fmt.Errorf("find own executable: %w", err)
+						}
+
+						exe = p
+					}
+
+					cfg, err := resolveConfig(cmd)
+					if err != nil {
+						return err
+					}
+
+					var args []string
+
+					for name, value := range map[string]string{
+						"state-dir":  cfg.StateDir,
+						"config-dir": cfg.ConfigDir,
+						"socket":     cfg.SocketPath,
+					} {
+						if cmd.IsSet(name) {
+							args = append(args, fmt.Sprintf("--%s=%s", name, value))
+						}
+					}
+
+					slices.Sort(args)
+
+					// Location flags are global, so they go before
+					// the subcommand.
+					return systemd.WriteUnit(cmd.Root().Writer, systemd.UnitOptions{
+						Exec:       exe,
+						GlobalArgs: args,
+					})
+				},
+			},
+		},
+	}
+}

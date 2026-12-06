@@ -1,0 +1,16 @@
+version: v2
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/hugowetterberg/psync/internal/gen
+clean: true
+plugins:
+  - local: [go, tool, protoc-gen-go]
+    out: internal/gen
+    opt: paths=source_relative
+  - local: [go, tool, protoc-gen-connect-go]
+    out: internal/gen
+    opt:
+      - paths=source_relative
+      - simple
