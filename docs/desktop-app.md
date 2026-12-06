@@ -9,9 +9,14 @@ that daemon (see [remote-admin.md](remote-admin.md)).
 
 ## Building and running
 
-The app needs a C compiler and the GL and X11 development headers
-(on Arch: `mesa libx11 libxcursor libxrandr libxinerama libxi libxxf86vm`;
-on Debian: `libgl1-mesa-dev xorg-dev`).
+The app needs a C compiler, `pkg-config`, and the GL, X11 and Wayland
+development headers and libraries: GLFW, under Fyne, links both X11 and
+Wayland by default.
+
+- Arch: `base-devel mesa libx11 libxcursor libxrandr libxinerama libxi
+  libxxf86vm wayland libxkbcommon`
+- Debian and Ubuntu: `gcc pkg-config libgl1-mesa-dev xorg-dev
+  libwayland-dev libxkbcommon-dev`
 
 ```
 go install ./cmd/psync-app
@@ -27,7 +32,8 @@ directory given with `--state-dir` (`PSYNC_STATE_DIR`). `--remote <id>`
 
 Fyne's tray uses StatusNotifierItem on Linux, so stock GNOME needs the
 AppIndicator extension. With a tray, closing the window only hides it; the
-tray menu opens it again, and has Quit.
+tray menu opens it again, and has Quit. The app ships no desktop entry and
+nothing starts it at login; add it to your desktop's autostart yourself.
 
 ## The tray
 

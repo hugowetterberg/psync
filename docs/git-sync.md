@@ -1,9 +1,8 @@
 # Git sync
 
 How psync replicates git repositories between peers: what
-`internal/gitsync` does, and what it leaves to file sync. The reasons
-behind the design are in the design document; this describes the software
-as it is, including where it stops short.
+`internal/gitsync` does, why `.git` is split the way it is, what it leaves
+to [file sync](file-sync.md), and where it stops short.
 
 A repository's `.git` directory is not synced as plain files. It is split
 into parts, each handled its own way:
@@ -18,6 +17,30 @@ into parts, each handled its own way:
 | `config`, `description`, `hooks/`, `info/` | synced as files, by [file sync](file-sync.md) |
 | the `.git` directory itself | an entry of file sync: created and deleted with the repository |
 | everything else | local |
+
+### Why it is split
+
+Each part is handled the way that keeps both machines' repositories valid
+whatever either one does locally:
+
+- **Objects are never synced as files.** Each machine runs its own gc, and
+  nothing gc does is replicated, so gc can never delete an object the other
+  machine still needs, and a full repack on one machine sends nothing.
+- **Refs are merged as values, not files.** After `git pack-refs` (which gc
+  runs), refs live as lines in one `packed-refs` file. Replicated as a file,
+  `packed-refs` would drop every ref the losing side changed, and a deleted
+  loose ref would bring back a stale packed value. Merging values and
+  writing them through `git update-ref` works whatever the storage on
+  either side.
+- **The index stays local.** It embeds stat data that is only valid on the
+  machine that wrote it. A synced index would be rewritten by the next
+  `git status` on the receiver and synced back, over and over.
+- **`HEAD` and branch reflogs stay local**, because they record that
+  machine's checkouts and resets. The stash's reflog is the exception: it
+  *is* the list of stashes, so it is merged, and `git stash list` shows the
+  stashes of every machine.
+- **Configuration, hooks and `info/` travel as files.** That is also what
+  lets an approved peer run code as you (see [security.md](security.md)).
 
 The daemon runs `git` as a subprocess (`psync daemon --git`, `PSYNC_GIT`;
 `git` on `PATH` by default). Without the binary the daemon still runs and
@@ -171,11 +194,16 @@ git, which takes `<ref>.lock` and `packed-refs.lock` itself; the stash is
 written under a lock psync takes the same way. When a lock is held by
 something else the round fails and is tried again.
 
-A lock file older than `Options.StaleLockAge` (15 minutes) is reported:
-logged once when it blocks a round, and listed by `Engine.StaleLocks`,
-which looks at `HEAD.lock`, `index.lock`, `packed-refs.lock`,
-`config.lock`, `shallow.lock` and every `*.lock` below `refs/`. psync
-never removes one.
+A lock file older than `Options.StaleLockAge` (15 minutes) that blocks a
+round is logged once. psync never removes one.
+
+What `psync status`, MCP's `status` tool and the desktop app show as stale
+locks is a separate, wider check in `internal/status`: any `*.lock` in a
+project's `.git` (objects and `modules` excepted) older than ten minutes
+(see [status.md](status.md#psync-status)). `Engine.StaleLocks`, which
+looks at `HEAD.lock`, `index.lock`, `packed-refs.lock`, `config.lock`,
+`shallow.lock` and every `*.lock` below `refs/` with the 15-minute age,
+is not exposed by any command.
 
 ## What is not supported
 
@@ -188,12 +216,12 @@ never removes one.
 - **Repositories with different object formats** on the two sides are not
   merged.
 
-## What is not there yet
+## Current limitations
 
 - Conflict refs are listed over MCP (`list_conflicts`, see
-  [mcp.md](mcp.md)), and stale locks in `psync status`, over MCP and in
-  the desktop app. Unsupported repositories are reachable through
-  `gitsync.Engine` only.
+  [mcp.md](mcp.md)), but not by `psync conflict list` or the desktop app.
+  Unsupported (reftable) repositories are only logged; no command lists
+  them.
 - Negotiation is a single round: the receiver's haves go with its wants.
   Two histories whose common commits are not among the newest two
   thousand of the receiver find none, and the pack then holds the whole history of the

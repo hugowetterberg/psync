@@ -78,6 +78,9 @@ with `--remote`.
 
 ## How it works
 
+[security.md](security.md#remote-admin) sets out what the grant protects
+and why forwarding is safe; this is the mechanism.
+
 - A local API call carries the `Psync-Remote` header with the peer's ID.
   The daemon's socket handler forwards such a call to the peer's admin
   mount, `/admin/<procedure>` on the peer listener, over the peer

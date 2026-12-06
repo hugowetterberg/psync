@@ -2,9 +2,12 @@
 
 How psync keeps ignore rules, demotion rules and large-file approvals, and
 how it replicates them between peers: what `internal/rules` and
-`internal/rulesync` do. The reasons behind the design are in the design
-document; this describes the software as it is, including where it stops
-short.
+`internal/rulesync` do, and where they stop short.
+
+Rules live in the database, never as files in the trees, and are edited
+with `psync rules`, in the desktop app or over MCP. **`.gitignore` is not
+honoured**: a file git ignores, such as an `.env`, still syncs unless a
+psync rule ignores it.
 
 ## Kinds and tiers
 
@@ -27,8 +30,11 @@ last matching rule wins, with the layers in that order, so a project rule
 `!node_modules/` re-includes what the defaults ignore. A path inside an
 excluded directory stays excluded.
 
-The defaults (`rules.Defaults`) ignore dependency trees (`node_modules/`,
-`.venv/`) and what Syncthing leaves behind (see
+The defaults (`rules.Defaults`) ship with the binary rather than as seeded
+rows, so a release that changes them never looks like an edit that
+conflicts with yours. They ignore dependency trees (`node_modules/`, `.venv/`),
+which are regenerated in seconds, run to tens of thousands of files and hold
+platform-specific binaries, and what Syncthing leaves behind (see
 [first-sync.md](first-sync.md#moving-a-folder-from-syncthing)), and demote
 vendored dependencies and build output (`vendor/`, `target/`,
 `.terraform/`, `.gradle/`, `.next/`).
@@ -146,7 +152,7 @@ psync rules pending [--folder F] [--project P]
 
 Rule IDs may be shortened to any prefix only one rule has.
 
-## What is not there yet
+## Current limitations
 
 - The large-file limit is set by `daemon.Options.LargeFileLimit` only;
   there is no flag for it.

@@ -1,5 +1,11 @@
 # Running psync
 
+Operating a daemon: where it keeps its files, its logs, pairing, the peer
+listener, watching, git repositories and upgrades. Installation is in the
+[README](../README.md); how the pieces fit is in
+[architecture.md](architecture.md); what each boundary protects is in
+[security.md](security.md).
+
 `psync` is both the daemon and the command line. It is pure Go, so a
 static binary built with `CGO_ENABLED=0` runs on any Linux machine. git is
 a runtime dependency of the daemon: it syncs repositories by running
@@ -112,8 +118,8 @@ no terminal. This is a speed bump for a process running as you, not a wall:
 it cannot tell a person from a program that allocates a terminal.
 
 `psync peer forget <id>` removes a peer or declines a pending request. A
-forgotten peer that still has this machine approved will ask to pair again
-on its next connection, which shows as a new pending request.
+forgotten peer that still has this machine approved asks to pair again on
+its next connection, which shows as a new pending request.
 
 A headless machine is administered from another machine once it has
 granted that machine admin with `psync peer grant-admin`; see
@@ -134,14 +140,15 @@ The listener speaks HTTP/2 over TLS 1.3 and accepts any client certificate,
 so that an unknown machine can ask to pair. An unknown certificate can only
 reach the pairing request, which is rate limited per source address and in
 total, and refused once 16 requests are pending. A request not accepted
-within 7 days is dropped when the next one arrives. Everything else requires a peer approved on this
-machine, checked on every call.
+within 7 days is dropped when the next one arrives. Everything else
+requires a peer approved on this machine, checked on every call (see
+[security.md](security.md#the-peer-listener)).
 
 ### Protocol versions
 
 Each daemon speaks a range of peer protocol versions, and two peers use the
 highest version both speak. When the ranges don't overlap, pairing still
-works but nothing else will, and `psync peer list` shows the peer as
+works but nothing else does, and `psync peer list` shows the peer as
 needing an upgrade, saying which side is behind.
 
 ## Agents (MCP)
@@ -209,7 +216,9 @@ the others, and `git gc` on one machine changes nothing anywhere else.
 
 ## Upgrades and the database schema
 
-The daemon migrates its database when it starts. Before it changes an
+The daemon migrates its database when it starts; there is no separate
+migration step (see [architecture.md](architecture.md#migrations) for
+why). Before it changes an
 existing database, it writes a copy with SQLite's `VACUUM INTO` to
 `<state>/backups/psync-<time>-before-<migration>.db`, and keeps the five
 newest copies. To roll back a release, stop the daemon, install the older

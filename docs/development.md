@@ -1,7 +1,8 @@
 # Developing psync
 
 Conventions for working on psync. Extend this file when a change sets a new
-one.
+one. What the system is and how its packages fit together is in
+[architecture.md](architecture.md); this file is about how to change it.
 
 ## Checks
 
@@ -22,7 +23,7 @@ and the GL and X11 headers ([desktop-app.md](desktop-app.md) lists them).
 The first compile of Fyne's GL driver takes a few minutes; the build cache
 makes later ones quick.
 
-Two tests are opt-in, because they touch the machine rather than temporary
+Four tests are opt-in, because they touch the machine rather than temporary
 directories:
 
 - `PSYNC_TEST_JOURNAL=1 go test ./internal/logging` writes an entry to the
@@ -52,80 +53,31 @@ it.
 
 ## Layout
 
-- `cmd/psync`: `main` only; it calls `internal/cli`.
-- `cmd/psync-app`: the desktop app's `main`: flags, and the Fyne app with
-  its GL driver. See [desktop-app.md](desktop-app.md).
-- `internal/cli`: the command tree (urfave/cli v3). One function per
+[architecture.md](architecture.md#packages) maps every package onto the
+system. The conventions that go with the layout:
+
+- `cmd/psync` is `main` only; it calls `internal/cli`. `cmd/psync-app` is
+  the desktop app's flags and its Fyne app with the GL driver.
+- `internal/cli` is the command tree (urfave/cli v3). One function per
   command, returning `*cli.Command`, wired into `Command()` in
   alphabetical order. Every command shares the package's namespace, so
   name a helper after its command (`writeRuleHistory`, not
   `writeHistory`) rather than after what it does in general.
-- `internal/config`: locating an instance (state, config, socket).
-- `internal/identity`: the machine's key, certificate and fingerprint.
-- `internal/peering`: the peer listener, pairing, the peer rows and the
-  connection loop.
-- `internal/daemon`: the daemon's lifecycle. Subsystems hang off `Daemon`
-  and are started in `Open` and stopped in `Close`. Each one shares the
-  daemon's single `*sql.DB`, is exposed through an accessor
-  (`Daemon.Index()`, `Scanner()`, `Peers()`, `Sync()`, `Rules()`,
-  `RuleSync()`, `Git()`) for tests and later subsystems, and takes its
-  tuning through one field on `daemon.Options` (`ScannerOptions`,
-  `Peering`, `Sync`, `RuleSync`, `LargeFileLimit`, `Git`, `Status`)
-  rather than through new `Open` arguments. `Git()` is nil when the git binary is
-  missing.
-  `Close` stops subsystems before closing the database.
-- `internal/db`: the SQLite database and its migrations.
-- `internal/index`: the local index of parent folders, projects and their
-  entries (files, directories, symlinks, tombstones).
-- `internal/pathsafe`: validation of every path read from a tree or
-  received from a peer, and the case/normalisation fold key.
-- `internal/rules`: the gitignore-syntax rule engine for ignore and
-  demotion rules and large-file approvals, the built-in defaults layer,
-  the three database tiers as replicated rows, the large-file gate and the
-  rule history. See [rules.md](rules.md).
-- `internal/rulesync`: replication of rules between peers.
-- `internal/scanner`: the cheap scan, which keeps the index up to date.
-- `internal/watch`: the watcher interface and its fsnotify backend.
-  `internal/watch/watchtest` wraps a real watcher to provoke the watch
+- `internal/daemon` owns the daemon's lifecycle. Subsystems hang off
+  `Daemon` and are started in `Open` and stopped in `Close`. Each one
+  shares the daemon's single `*sql.DB`, is exposed through an accessor
+  (`Daemon.Index()`, `Scanner()`, `Activity()`, `Peers()`, `Sync()`,
+  `Rules()`, `RuleSync()`, `Git()`, `Audit()`) for tests and later
+  subsystems, and takes its tuning through one field on `daemon.Options`
+  (`ScannerOptions`, `Peering`, `Activity`, `Sync`, `RuleSync`,
+  `LargeFileLimit`, `Git`, `Status`) rather than through new `Open`
+  arguments. `Git()` is nil when the git binary is missing. `Close` stops
+  subsystems before closing the database.
+- `internal/appui` imports Fyne but not `fyne.io/fyne/v2/app` (the GL
+  driver), so its tests run on Fyne's test driver.
+- `internal/watch/watchtest` wraps a real watcher to provoke the watch
   limit, dropped events and overflow in tests.
-- `internal/activity`: the active, inactive and dormant states, watching
-  active projects, sentinels on resting ones, scheduled scans, polling of
-  demoted directories and echo suppression.
-- `internal/filesync`: replication of working-tree files between peers:
-  version vectors, the sync stream, transfer, the apply pipeline, crash
-  recovery, tombstones, conflicts, the trash, opting out, and the first
-  scan a folder needs before it syncs. See [file-sync.md](file-sync.md)
-  and [first-sync.md](first-sync.md).
-- `internal/gitsync`: replication of git repositories: objects as packs,
-  refs and stashes as merged values, the index rebuild, lock handling.
-  See [git-sync.md](git-sync.md).
-- `internal/treefs`: file operations relative to open directories that
-  never follow a symlink, with `renameat2` and `syncfs`.
-- `internal/history`: the change history of a project, written by file
-  sync's apply and read by `psync history`. See [status.md](status.md).
-- `internal/status`: gathers what `psync status` reports.
-- `internal/remoteadmin`: forwarding local API calls to a peer, and the
-  receiving end: the admin mount, its per-call grant check, cutting off
-  calls when a grant goes, and the audit log. See
-  [remote-admin.md](remote-admin.md).
-- `internal/localapi`: local API service implementations and the client.
-- `internal/conflictview`: reading both versions of a conflict and the
-  unified diff, shared by MCP's `show_conflict` and the local API's
-  `GetConflict`.
-- `internal/app`: the desktop app's logic, without Fyne: sessions on this
-  machine or a peer, each view's operations, the confirmations, telling a
-  daemon that is not running from other failures, and the tray state and
-  its monitor.
-- `internal/appui`: the desktop app's Fyne GUI. It imports Fyne but not
-  `fyne.io/fyne/v2/app` (the GL driver), so its tests run on Fyne's test
-  driver.
-- `internal/mcpserver`: the MCP server on loopback: its tools, the `Host`
-  and cross-origin checks, and the conflict diff. See [mcp.md](mcp.md).
-- `internal/logging`: slog setup and the journald handler.
-- `internal/systemd`: the user unit and `sd_notify`.
-- `internal/daemontest`: helpers for running daemons in tests.
-- `internal/gen`: generated protobuf and Connect code. Never edit it.
-- `proto/`: protobuf sources.
+- `internal/gen` is generated protobuf and Connect code. Never edit it.
 
 Nothing is global: no package-level state beyond constants and embedded
 files, so several daemons can run in one test process.
@@ -140,7 +92,7 @@ global, on the root command:
   `~/.local/state/psync`. Kept at `0700`; the daemon tightens a looser mode
   and logs a warning.
 - `--config-dir`, `PSYNC_CONFIG_DIR`: default `os.UserConfigDir()/psync`.
-  Kept at `0700`. Nothing reads it yet.
+  Kept at `0700`. Nothing reads it.
 - `--socket`, `PSYNC_SOCKET`: default `$XDG_RUNTIME_DIR/psync/psync.sock`,
   then `psync.sock` in the state directory. The socket directory is kept at
   `0700` and the socket at `0600`.
@@ -196,8 +148,9 @@ Migrations are embedded SQL files in `internal/db/migrations`, named
 `YYYYMMDDHHMMSS_slug.sql` with a UTC timestamp, the slug in lowercase
 `[a-z0-9_]`. A misnamed `.sql` file is an error, not ignored.
 
-The daemon runs them at startup, which the design records as a deliberate
-exception to "services never migrate themselves". `db.Migrate`:
+The daemon runs them at startup, a deliberate exception to "services never
+migrate themselves" (see [architecture.md](architecture.md#migrations) for
+why). `db.Migrate`:
 
 1. records applied migrations by ID in `schema_migrations`, as a set;
 2. refuses the database with `db.ErrSchemaTooNew` if it holds an ID the
@@ -315,8 +268,10 @@ on it:
   announces the project directory, every parent directory it may create
   and each path it changes; the action's own path is done right after its
   rename, the directories when the batch is. A new way of writing into a
-  tree (restoring from the trash, resolving a conflict) goes through the
-  same hook. `TestPeerChangesActivateWithoutEchoes` covers the contract.
+  tree goes through the same hook. Restoring from the trash and resolving
+  a conflict do not, so their writes count as the user's activity (see
+  [file-sync.md](file-sync.md#current-limitations)).
+  `TestPeerChangesActivateWithoutEchoes` covers the contract.
 - **Failpoints** (`filesync.Fail*`, `Options.Failpoint`) stop the engine
   dead between the steps of an apply, without any cleanup. A test then
   stops the daemon, damages the tree the way a power loss would, and
@@ -423,8 +378,9 @@ it:
   `proto/psync/local/v1` for the local API, `proto/psync/peer/v1` for the
   peer API. Packages are `psync.<api>.v<N>`.
 - `buf.yaml` lints with `STANDARD` and checks breaking changes with
-  `WIRE_JSON`. Changes within a version stay additive, as the design's
-  protocol version ranges require.
+  `WIRE_JSON`. Changes within a version stay additive, as the protocol
+  version ranges require (see
+  [architecture.md](architecture.md#peer-api-mutual-tls)).
 - `go generate .` (from the repository root) runs `go tool buf lint` and
   `go tool buf generate`. buf, protoc-gen-go and protoc-gen-connect-go are
   `tool` directives in `go.mod`; never install them, and never use one from

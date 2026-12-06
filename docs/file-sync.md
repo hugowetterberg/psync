@@ -1,9 +1,21 @@
 # File sync
 
 How psync replicates working-tree files between peers: what
-`internal/filesync` does, in the order a change travels. The reasons behind
-the design are in the design document; this describes the software as it
-is, including where it stops short.
+`internal/filesync` does, in the order a change travels, why the apply
+pipeline and the conflict rules are the way they are, and where the engine
+stops short. [architecture.md](architecture.md) places it among the other
+subsystems; [git-sync.md](git-sync.md) covers what happens inside `.git`.
+
+## What an entry carries
+
+The index has one entry per file, directory and symlink in a project, and
+a tombstone for each one that went away. A file is its BLAKE3 hash, its
+size and its exec bit; a symlink is its target text, synced as a link and
+never followed; a directory is an entry of its own, so empty directories
+sync. Of the mode bits only the exec bit travels, which is what git tracks
+too; owner and group are never touched, and extended attributes are not
+synced. Hard links are not preserved, since a rename into place breaks
+them. mtime travels with full precision, because it decides conflicts.
 
 ## Versions
 
@@ -36,8 +48,8 @@ Peers that speak peer protocol 2 keep one bidirectional stream per pair,
 `psync.peer.v1.SyncService/Sync`, on the mutual-TLS peer listener. It is
 mounted with `peering.Service.HandleApproved`, so only an approved
 certificate can open it, and forgetting a peer ends its stream. Every
-approved peer of a parent folder is trusted with all of it, as the design
-says; there is no narrower grant to check per call.
+approved peer of a parent folder is trusted with all of it; there is no
+narrower grant to check per call (see [security.md](security.md)).
 
 The stream is symmetric: both sides send the same messages.
 
@@ -65,7 +77,10 @@ update for a folder the hello left out is answered by closing the stream.
   to a message.
 - `Progress` reports the receiver's two watermarks in the sender's index
   of a project: **applied** (renamed into place) and **durable** (flushed
-  and committed).
+  and committed). The in-sync check over MCP goes by applied, so an agent
+  does not wait for a peer's disk flush; releasing tombstones goes by
+  durable, so a peer that acknowledged a deletion and then lost power
+  cannot bring the file back.
 
 Messages are capped at 4 MiB (`peering.MaxMessageBytes`); a piece of file
 data is at most 1 MiB. The connection sends HTTP/2 keepalive pings.
@@ -102,7 +117,7 @@ order:
 
 1. Every entry is compared with the local one and classified (below).
 2. Content is fetched and written, verified, to `<parent>/.psync/tmp`.
-3. An intent row per path that will change is committed, in a transaction
+3. An intent row per path the batch changes is committed, in a transaction
    that is synced to disk (`synchronous=FULL` for that commit; the
    database otherwise runs with `NORMAL`).
 4. Each path is put in place: `renameat2(RENAME_EXCHANGE)` when something
@@ -121,15 +136,28 @@ order:
    intent rows removed.
 9. The durable watermark is sent.
 
+**The index row is committed only after the flush that covers the file**,
+and only for a path that had an intent row before it was touched. The order
+exists because of power loss: an index row committed before its flush
+would, after a power cut, make an old or zero-length file look like a new
+local change, and that change would win on every peer. With the intent
+row, a mismatch found after a crash is "fetch again", never a local edit
+(see [After a crash](#after-a-crash)).
+
+Flushing is `syncfs(2)` once per batch rather than an `fsync` per file.
+`syncfs` flushes the whole filesystem, other programs' dirty data
+included, but per-file flushing is what limits syncing many small files.
+
 The watcher is told about step 4 before each rename and again after it,
 so that the events of psync's own writes are not taken for the user's.
 Once a batch has changed the tree, the project becomes active, as any
 change from a peer makes it (see
 [watching and activity states](running.md#watching-and-activity-states)).
 
-Durability is the `filesync.Durability` interface. `Syncfs` is the Linux
-implementation; macOS needs its own, as it does for the swap
-(`internal/treefs` returns `errors.ErrUnsupported` there).
+Durability is the `filesync.Durability` interface. `Syncfs` is the only
+implementation, and the swap needs Linux's `renameat2`; on other systems
+`internal/treefs` returns `errors.ErrUnsupported`, and psync does not
+build there at all (see the [README](../README.md#limitations)).
 
 All tree I/O of an apply goes through `internal/treefs`: directories are
 opened one component at a time with `O_NOFOLLOW`, and every operation
@@ -238,7 +266,14 @@ again after its restart.
 Two concurrent versions with different content are decided the same way
 on both machines: an edit beats a delete, a directory beats a file or
 symlink, then the newer mtime wins (full nanosecond precision), then the
-higher peer ID of the two machines that made the versions.
+higher peer ID of the two machines that made the versions. **Every machine
+computes the same winner from the two versions alone**, so they converge
+without a further round. Because an edit beats a delete, a file you meant
+to delete can come back once, when another machine edited it
+concurrently.
+
+Losers are kept in `<parent>/.psync/conflicts`, not next to the file, so
+working trees and `git status` stay clean until you decide.
 
 - The machine holding the loser applies the winner, with the merged
   version, and keeps the loser in `<parent>/.psync/conflicts/<id>`. The
@@ -263,8 +298,15 @@ the trash), or write the loser next to the file as
 `<parent>/.psync/trash/<id>` holds what a peer's change displaced:
 overwritten files, deleted files, directories deleted with their ignored
 content, a repository or a whole project a peer deleted, a project this
-machine opted out of, and what recovery found.
-Each has a row in `trash`. `Engine.Trash` lists them, `RestoreTrash` moves
+machine opted out of, and what recovery found. The trash is what makes an
+agent's `rm -rf`, replayed on every machine, recoverable.
+
+A repository's `config`, `hooks` and `info` are files like any other here,
+and go to the trash when a peer overwrites or deletes them; objects and
+refs never do, since they are not replicated as files (see
+[git-sync.md](git-sync.md)).
+
+Each item has a row in `trash`. `Engine.Trash` lists them, `RestoreTrash` moves
 one back where it was (failing if something is there), and the engine
 purges items older than 30 days once an hour, along with files in the
 trash directory that no row accounts for.
@@ -280,7 +322,7 @@ still has it, scans it, and lets the ordinary rules merge it: identical
 files are in sync, files that differ are conflicts, and files deleted
 elsewhere in the meantime come back.
 
-## What is not there yet
+## Current limitations
 
 - A project whose files were all deleted while its directory stayed
   leaves an empty directory on the peers, as it does on the machine that
@@ -294,7 +336,7 @@ elsewhere in the meantime come back.
   [remote-admin.md](remote-admin.md)), and in the desktop app. The trash
   is reachable over MCP, through the local API's `TrashService` and in
   the desktop app (see [desktop-app.md](desktop-app.md)), but has no
-  command yet. Restoring from the trash and resolving a conflict write into the tree
+  command. Restoring from the trash and resolving a conflict write into the tree
   without telling the watcher, so those writes count as the user's
   activity.
 - The power-loss tests simulate the loss by damaging files between a

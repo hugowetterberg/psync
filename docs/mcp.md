@@ -7,11 +7,11 @@ Claude Code needs nothing but the URL:
 claude mcp add --transport http psync http://127.0.0.1:8485/mcp
 ```
 
-There is no certificate to trust and no authorization: anything that can
-reach loopback as this machine's user can use it. MCP is global, so a
-session sees every project in every parent folder. Reads are not limited:
-an agent can read every project's trash and conflict losers, deleted `.env`
-files included.
+There is no certificate to trust and no authorization: any process on this
+machine that can reach loopback can use it, whichever user it runs as (see
+[security.md](security.md#mcp)). MCP is global, so a session sees every
+project in every parent folder. Reads are not limited: an agent can read
+every project's trash and conflict losers, deleted `.env` files included.
 
 ## The listener
 
@@ -22,8 +22,8 @@ that is not on loopback.
 A browser page can send requests to loopback, so every request passes
 three checks before it reaches a tool:
 
-- The `Host` header must be a loopback name or address (`127.0.0.1`,
-  `localhost`, `[::1]`) with the listener's port. A page served from a DNS
+- The `Host` header must be `localhost` or a loopback address (such as
+  `127.0.0.1` or `[::1]`) with the listener's port. A page served from a DNS
   name rebound to 127.0.0.1 sends its own name, and is refused with 403.
 - The whole listener is wrapped in `http.CrossOriginProtection`: a
   non-GET request that a browser marks as cross-site (`Sec-Fetch-Site`),
@@ -38,7 +38,7 @@ client probes first.
 ## Tools
 
 A tool that works on a project takes either `path`, an absolute path of the
-project or of anything inside it (an agent's working directory will do),
+project or of anything inside it (an agent's working directory is enough),
 or `folder` (the parent folder's shared ID or local path) and `project`.
 A path that reaches the tree through a symlink is resolved. Conflict, trash
 and rule IDs can be shortened to any prefix only one of them has.
