@@ -107,6 +107,7 @@ func TestDefaultsAndLayering(t *testing.T) {
 
 	for _, p := range []string{
 		"node_modules", "web/node_modules", ".venv", "py/.venv",
+		".stfolder", ".stversions", "sub/.stversions",
 	} {
 		if !m.Path(p, true).Matched {
 			t.Errorf("default rules do not ignore %q", p)
@@ -116,6 +117,7 @@ func TestDefaultsAndLayering(t *testing.T) {
 	for _, p := range []string{
 		".stignore", "a.sync-conflict-20240101-000000-XXXXXXX.txt",
 		"sub/.syncthing.file.tmp", "node_modules/x/index.js",
+		".stfolder", ".stversions/a~20240101-000000.txt", "~syncthing~a.txt.tmp",
 	} {
 		if !m.Path(p, false).Matched {
 			t.Errorf("default rules do not ignore %q", p)

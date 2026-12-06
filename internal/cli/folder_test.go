@@ -128,3 +128,55 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// A folder that Syncthing still manages is refused, whether the marker is
+// at its root, on a project or on an ancestor, until the marker is gone.
+func TestFolderRefusedWhileSyncthingManagesIt(t *testing.T) {
+	a := daemontest.Start(t, "a")
+
+	for _, tc := range []struct {
+		name   string
+		marker string
+	}{
+		{"root", "projects/.stfolder"},
+		{"project", "projects/proj/.stfolder"},
+		{"ancestor", ".stfolder"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := t.TempDir()
+			root := filepath.Join(base, "projects")
+			marker := filepath.Join(base, filepath.FromSlash(tc.marker))
+
+			if err := os.MkdirAll(filepath.Join(root, "proj"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.MkdirAll(marker, 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, args := range [][]string{
+				{"folder", "add", root},
+				{"folder", "join", "abc", root},
+			} {
+				out, code := runCLI(t, a, args...)
+				if code == 0 || !strings.Contains(out, "syncthing still manages the folder") ||
+					!strings.Contains(out, marker) {
+					t.Errorf("%v exited %d: %s", args, code, out)
+				}
+			}
+
+			if _, err := os.Stat(filepath.Join(root, ".psync")); err == nil {
+				t.Error("a refused folder was prepared")
+			}
+
+			if err := os.Remove(marker); err != nil {
+				t.Fatal(err)
+			}
+
+			if out, code := runCLI(t, a, "folder", "join", "id-"+tc.name, root); code != 0 {
+				t.Errorf("folder join without the marker exited %d: %s", code, out)
+			}
+		})
+	}
+}

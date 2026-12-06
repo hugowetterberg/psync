@@ -31,6 +31,13 @@ directories:
   `$XDG_RUNTIME_DIR/systemd/user`, and checks that the daemon starts under
   it, creates its database, logs natively to the journal, and is refused,
   without a restart loop, on a newer schema. It removes the unit afterwards.
+- `PSYNC_TEST_FIRST_SYNC_TREE=<dir> go test ./internal/filesync -run
+  TestFirstSyncRealTree` copies a real parent folder, such as
+  `~/Projects`, twice into the temporary directory (it only reads the
+  original), pairs two daemons on the copies, and checks that only the
+  files it made differ are transferred. Point `TMPDIR` at a disk with room
+  for two copies, and keep its path short: sockets live there too, and a
+  socket path is limited to 107 bytes.
 
 `go test ./internal/watch` provokes a real inotify queue overflow by
 creating some 20,000 empty files in a temporary directory; `-short` skips
@@ -78,8 +85,9 @@ it.
   demoted directories and echo suppression.
 - `internal/filesync`: replication of working-tree files between peers:
   version vectors, the sync stream, transfer, the apply pipeline, crash
-  recovery, tombstones, conflicts, the trash and opting out. See
-  [file-sync.md](file-sync.md).
+  recovery, tombstones, conflicts, the trash, opting out, and the first
+  scan a folder needs before it syncs. See [file-sync.md](file-sync.md)
+  and [first-sync.md](first-sync.md).
 - `internal/gitsync`: replication of git repositories: objects as packs,
   refs and stashes as merged values, the index rebuild, lock handling.
   See [git-sync.md](git-sync.md).
@@ -288,11 +296,20 @@ on it:
   stops the daemon, damages the tree the way a power loss would, and
   starts the daemon again; see `crash_test.go`. A new step in the apply
   gets a failpoint and a test.
+- **A parent folder syncs only after its first complete scan**
+  (`filesync.Engine.FolderReady`, the `folder_first_scan` table). The
+  engine runs that scan itself, from its dial loop, so a folder registered
+  by any means is picked up; code that registers a folder calls
+  `Engine.Wake()` to start it at once. Anything that builds a hello, or
+  announces, or accepts a peer's update, goes by `session.listed`, never by
+  the folder list alone. See [first-sync.md](first-sync.md).
 - The test harness in `harness_test.go` starts peers that share one parent
   folder (`startPeer`), pairs them (`pairAll`), scans and waits for equal
   trees (`converge`), and makes changes neither peer has seen of the other
-  (`diverge`). A peer keeps its port across restarts, because the others
-  know it by address.
+  (`diverge`). `startPeerAt` takes scanner options, such as a file rate
+  that makes the first scan slow, and `convergeExcept` compares the trees
+  without the paths it is told to skip. A peer keeps its port across
+  restarts, because the others know it by address.
 - `PSYNC_TEST_DEBUG=1` shows debug logs, including how long each step of
   every applied batch took.
 - `TestManySmallFilesThroughput` reports throughput; `PSYNC_BENCH_FILES`

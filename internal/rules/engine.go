@@ -148,13 +148,19 @@ func (e *Engine) Demoted(rel string) bool {
 
 // defaultIgnore covers dependency trees, which are regenerated in seconds,
 // run to tens of thousands of files and hold platform-specific binaries,
-// and the files Syncthing leaves behind.
+// and the files Syncthing leaves behind. Rules are only ever appended:
+// a default's ID is its position.
 var defaultIgnore = []string{
 	"node_modules/",
 	".venv/",
 	".stignore",
 	"*.sync-conflict-*",
 	".syncthing.*.tmp",
+	// The marker and the file versions of a folder Syncthing synced
+	// below the parent folder, such as a single project.
+	".stfolder",
+	".stversions/",
+	"~syncthing~*.tmp",
 }
 
 // defaultDemote covers directories that are expensive to watch: vendored

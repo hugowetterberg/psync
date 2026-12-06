@@ -6,12 +6,12 @@ import (
 	"encoding/base32"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 
 	"connectrpc.com/connect"
 	"github.com/hugowetterberg/psync/internal/activity"
@@ -31,10 +31,6 @@ type FolderService struct {
 	activity *activity.Manager
 	sync     *filesync.Engine
 	logger   *slog.Logger
-
-	ctx    context.Context
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
 }
 
 var _ localv1connect.FolderServiceHandler = (*FolderService)(nil)
@@ -44,33 +40,14 @@ func NewFolderService(
 	ix *index.Index, sc *scanner.Scanner, act *activity.Manager, engine *filesync.Engine,
 	logger *slog.Logger,
 ) *FolderService {
-	ctx, cancel := context.WithCancel(context.Background())
-
 	return &FolderService{
 		ix: ix, scanner: sc, activity: act, sync: engine, logger: logger,
-		ctx: ctx, cancel: cancel,
 	}
 }
 
-// Close stops the scans a new folder started, and waits for them.
-func (s *FolderService) Close() {
-	s.cancel()
-	s.wg.Wait()
-}
-
-// scanNew indexes a folder that was just registered, so that its projects
-// reach the peers now rather than when the activity manager first gets to
-// them.
-func (s *FolderService) scanNew(f index.Folder) {
-	s.wg.Go(func() {
-		_, err := s.scanner.ScanFolder(s.ctx, f)
-		if err != nil && s.ctx.Err() == nil {
-			s.logger.Warn("scan new parent folder", "folder_id", f.FolderID, "err", err)
-		}
-
-		s.sync.Notify()
-	})
-}
+// Close releases the service. The first scan of a new folder is the sync
+// engine's, which stops it when it closes.
+func (s *FolderService) Close() {}
 
 // AddFolder implements localv1connect.FolderServiceHandler.
 func (s *FolderService) AddFolder(
@@ -138,6 +115,11 @@ func (s *FolderService) register(ctx context.Context, id, dir string) (index.Fol
 		}
 	}
 
+	err = checkSyncthing(dir)
+	if err != nil {
+		return index.Folder{}, err
+	}
+
 	err = scanner.PrepareFolder(dir)
 	if err != nil {
 		return index.Folder{}, connect.NewError(connect.CodeFailedPrecondition, err)
@@ -153,10 +135,79 @@ func (s *FolderService) register(ctx context.Context, id, dir string) (index.Fol
 		return index.Folder{}, connect.NewError(connect.CodeInternal, err)
 	}
 
-	s.scanNew(f)
+	// The engine scans a new folder at once, and syncs it once the
+	// scan is done (see filesync.Engine.FolderReady).
 	s.sync.Wake()
 
 	return f, nil
+}
+
+// SyncthingMarker is the file or directory Syncthing keeps at the root of
+// every folder it syncs. Syncthing stops syncing a folder whose marker is
+// gone, so its absence is what shows that psync may take the tree over.
+const SyncthingMarker = ".stfolder"
+
+// ErrSyncthingFolder is returned for a directory that Syncthing still
+// manages: two sync engines on one tree would undo each other's changes.
+var ErrSyncthingFolder = errors.New("syncthing still manages the folder")
+
+// checkSyncthing refuses a directory that Syncthing still manages: the
+// directory itself, an ancestor or one of its projects has a .stfolder
+// marker.
+func checkSyncthing(dir string) error {
+	var found []string
+
+	marked := func(d string) error {
+		m := filepath.Join(d, SyncthingMarker)
+
+		_, err := os.Lstat(m)
+
+		switch {
+		case err == nil:
+			found = append(found, m)
+		case !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrPermission):
+			return connect.NewError(connect.CodeFailedPrecondition, err)
+		}
+
+		return nil
+	}
+
+	for d := dir; ; d = filepath.Dir(d) {
+		err := marked(d)
+		if err != nil {
+			return err
+		}
+
+		if filepath.Dir(d) == d {
+			break
+		}
+	}
+
+	children, err := os.ReadDir(dir)
+	if err != nil {
+		return connect.NewError(connect.CodeFailedPrecondition, err)
+	}
+
+	for _, c := range children {
+		if !c.IsDir() {
+			continue
+		}
+
+		err := marked(filepath.Join(dir, c.Name()))
+		if err != nil {
+			return err
+		}
+	}
+
+	if len(found) == 0 {
+		return nil
+	}
+
+	return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf(
+		"%w: found %s. Stop syncing it in Syncthing (remove the folder there, "+
+			"on every machine), then delete the marker and try again; "+
+			"Syncthing will not sync a folder whose marker is gone",
+		ErrSyncthingFolder, strings.Join(found, ", ")))
 }
 
 // ListFolders implements localv1connect.FolderServiceHandler.

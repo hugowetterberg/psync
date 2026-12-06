@@ -27,6 +27,12 @@ last matching rule wins, with the layers in that order, so a project rule
 `!node_modules/` re-includes what the defaults ignore. A path inside an
 excluded directory stays excluded.
 
+The defaults (`rules.Defaults`) ignore dependency trees (`node_modules/`,
+`.venv/`) and what Syncthing leaves behind (see
+[first-sync.md](first-sync.md#moving-a-folder-from-syncthing)), and demote
+vendored dependencies and build output (`vendor/`, `target/`,
+`.terraform/`, `.gradle/`, `.next/`).
+
 ## Replicated rows
 
 Every rule is a row of the `rule` table with a **version vector**, as an

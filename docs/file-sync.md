@@ -41,6 +41,12 @@ says; there is no narrower grant to check per call.
 
 The stream is symmetric: both sides send the same messages.
 
+A parent folder takes part only once this machine has scanned it
+completely: until then it is left out of the hello, and when the scan is
+done, the streams whose hello left it out are reopened (see
+[the first scan](first-sync.md#the-first-scan)). A peer that sends an
+update for a folder the hello left out is answered by closing the stream.
+
 - Either side may dial. When both do, the stream dialed by the smaller
   peer ID is kept.
 - `SyncHello` carries the sender's index ID and, per project, the last
@@ -140,7 +146,8 @@ whether it points out of the tree or not.
   disk changes.
 - Newer, other content: applied.
 - Concurrent, same content: both machines merge the two versions. This is
-  what makes identical trees sync without a transfer.
+  what makes identical trees sync without a transfer (see
+  [first-sync.md](first-sync.md)).
 - Concurrent, other content: a conflict (see [Conflicts](#conflicts)).
 
 A directory that is about to be replaced by a file, or deleted, is only

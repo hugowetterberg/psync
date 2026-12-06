@@ -126,6 +126,8 @@ type Engine struct {
 	sessions map[string]*session
 	locks    map[int64]*sync.Mutex
 	floors   map[int64]int64
+	// firstScans holds the parent folders whose first scan is running.
+	firstScans map[int64]bool
 	// applied holds the stat of every path that is in place but whose
 	// index row is not committed yet.
 	applied map[appliedKey]treefs.Stat
@@ -180,20 +182,21 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	self := opts.Peers.ID()
 
 	e := Engine{
-		opts:     opts,
-		st:       &store{db: opts.DB, self: self},
-		ix:       opts.Index,
-		rules:    opts.Rules,
-		peers:    opts.Peers,
-		log:      opts.Logger,
-		self:     self,
-		dq:       newDurabilityQueue(opts.Durability),
-		wake:     make(chan struct{}, 1),
-		sessions: make(map[string]*session),
-		locks:    make(map[int64]*sync.Mutex),
-		floors:   make(map[int64]int64),
-		applied:  make(map[appliedKey]treefs.Stat),
-		progress: make(chan struct{}),
+		opts:       opts,
+		st:         &store{db: opts.DB, self: self},
+		ix:         opts.Index,
+		rules:      opts.Rules,
+		peers:      opts.Peers,
+		log:        opts.Logger,
+		self:       self,
+		dq:         newDurabilityQueue(opts.Durability),
+		wake:       make(chan struct{}, 1),
+		sessions:   make(map[string]*session),
+		locks:      make(map[int64]*sync.Mutex),
+		floors:     make(map[int64]int64),
+		firstScans: make(map[int64]bool),
+		applied:    make(map[appliedKey]treefs.Stat),
+		progress:   make(chan struct{}),
 	}
 
 	// Not derived from ctx: the engine lives until Close.
@@ -396,6 +399,7 @@ func (e *Engine) Run(ctx context.Context) error {
 	defer maintain.Stop()
 
 	e.maintain(e.ctx)
+	e.startFirstScans()
 	e.dialPeers()
 
 	var lastSeq int64
@@ -409,8 +413,10 @@ func (e *Engine) Run(ctx context.Context) error {
 
 			return nil
 		case <-dial.C:
+			e.startFirstScans()
 			e.dialPeers()
 		case <-e.wake:
+			e.startFirstScans()
 			e.dialPeers()
 		case <-maintain.C:
 			e.maintain(e.ctx)

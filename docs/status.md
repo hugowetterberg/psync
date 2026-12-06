@@ -57,7 +57,9 @@ is nothing to look up.
 - `psync project opt-out|opt-in <folder> <project>` calls the sync engine's
   `OptOut` and `OptIn`; see [file-sync.md](file-sync.md#opting-out).
 
-Registering a folder prepares its `.psync` directory, refuses a path that
-overlaps an existing folder or an ID that is registered at another path,
-starts watching it and scans it in the background so that its projects reach
-the peers without waiting for the scheduled scan.
+Registering a folder refuses a path that overlaps an existing folder, an ID
+that is registered at another path, and a directory that Syncthing still
+manages (see [first-sync.md](first-sync.md#moving-a-folder-from-syncthing)).
+It prepares the folder's `.psync` directory, starts watching it, and has
+the sync engine scan it at once; the folder takes part in sync when that
+first scan is done (see [first-sync.md](first-sync.md#the-first-scan)).

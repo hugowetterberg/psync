@@ -107,6 +107,9 @@ type session struct {
 
 	mu      sync.Mutex
 	closing bool
+	// helloFolders are the parent folders this machine's hello listed:
+	// those that had had their first scan. Nil until the hello is made.
+	helloFolders map[string]bool
 	// acks is how far the peer has applied this machine's index, by
 	// project.
 	acks map[int64]int64
@@ -304,8 +307,21 @@ func (s *session) hello() (*peerv1.SyncHello, error) {
 	}
 
 	hello := peerv1.SyncHello{IndexId: e.indexID}
+	listed := make(map[string]bool)
 
 	for _, f := range folders {
+		// A folder that has not had its first scan is left out, so
+		// that the peer sends nothing for it (see firstsync.go).
+		ready, err := e.ready(s.ctx, f.ID)
+		if err != nil {
+			return nil, err
+		}
+
+		if !ready {
+			continue
+		}
+
+		listed[f.FolderID] = true
 		fs := peerv1.FolderState{FolderId: f.FolderID}
 
 		projects, err := e.ix.Projects(s.ctx, f.ID)
@@ -335,7 +351,20 @@ func (s *session) hello() (*peerv1.SyncHello, error) {
 		hello.Folders = append(hello.Folders, &fs)
 	}
 
+	s.mu.Lock()
+	s.helloFolders = listed
+	s.mu.Unlock()
+
 	return &hello, nil
+}
+
+// listed reports whether this machine's hello listed a parent folder.
+// Only such a folder is announced to the peer or taken from it.
+func (s *session) listed(folderID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.helloFolders[folderID]
 }
 
 func (s *session) onHello(h *peerv1.SyncHello) error {
@@ -364,7 +393,7 @@ func (s *session) onHello(h *peerv1.SyncHello) error {
 	}
 
 	for _, f := range folders {
-		if !s.remoteFolders[f.FolderID] {
+		if !s.remoteFolders[f.FolderID] || !s.listed(f.FolderID) {
 			continue
 		}
 
@@ -480,7 +509,7 @@ func (s *session) announce() error {
 	}
 
 	for _, f := range folders {
-		if !s.remoteFolders[f.FolderID] {
+		if !s.remoteFolders[f.FolderID] || !s.listed(f.FolderID) {
 			continue
 		}
 
@@ -876,6 +905,11 @@ func (s *session) onIndexUpdate(u *peerv1.IndexUpdate) error {
 
 	if !ok {
 		return fmt.Errorf("peer sent an index for unknown folder %q", u.GetFolderId())
+	}
+
+	if !s.listed(folder.FolderID) {
+		return fmt.Errorf("peer sent an index for folder %q, which this machine's hello left out",
+			folder.FolderID)
 	}
 
 	err = pathsafe.CheckProjectName(u.GetProject())

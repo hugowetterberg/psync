@@ -202,4 +202,5 @@ A daemon refuses to open a database that a newer psync has migrated, and
 exits with status 3 rather than guess at a schema it doesn't know. Install
 the newer binary again, or restore a backup.
 
-Losing the database means a first sync again.
+Losing the database means a first sync again (see
+[first-sync.md](first-sync.md)).

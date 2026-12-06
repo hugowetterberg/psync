@@ -36,6 +36,8 @@ type peer struct {
 	folder index.Folder
 	sync   filesync.Options
 	act    activity.Options
+	// scanOpts tune the daemon's scanner, after the test defaults.
+	scanOpts []scanner.Option
 }
 
 // startPeer starts a daemon with an empty parent folder.
@@ -47,7 +49,9 @@ func startPeer(t testing.TB, name string, opts filesync.Options) *peer {
 
 // startPeerAt starts a daemon whose parent folder is root, which may hold
 // a tree already.
-func startPeerAt(t testing.TB, name, root string, opts filesync.Options) *peer {
+func startPeerAt(
+	t testing.TB, name, root string, opts filesync.Options, scanOpts ...scanner.Option,
+) *peer {
 	t.Helper()
 
 	err := os.MkdirAll(root, 0o755)
@@ -55,7 +59,7 @@ func startPeerAt(t testing.TB, name, root string, opts filesync.Options) *peer {
 		t.Fatal(err)
 	}
 
-	p := peer{t: t, name: name, root: root, sync: opts}
+	p := peer{t: t, name: name, root: root, sync: opts, scanOpts: scanOpts}
 	p.start(daemontest.NewConfig(t))
 
 	return &p
@@ -67,6 +71,7 @@ func (p *peer) start(cfg config.Config) {
 	p.Instance = daemontest.Start(p.t, p.name,
 		daemontest.WithSync(p.sync),
 		daemontest.WithActivity(p.act),
+		daemontest.WithScanner(p.scanOpts...),
 		daemontest.WithLogLevel(logLevel()),
 		daemontest.WithConfig(cfg))
 
@@ -321,6 +326,23 @@ func (p *peer) settled(ctx context.Context) bool {
 func converge(t testing.TB, peers ...*peer) map[string]string {
 	t.Helper()
 
+	return convergeExcept(t, nil, peers...)
+}
+
+// convergeExcept is converge, with the paths skip reports left out of
+// the comparison.
+func convergeExcept(t testing.TB, skip func(rel string) bool, peers ...*peer) map[string]string {
+	t.Helper()
+
+	tree := func(p *peer) map[string]string {
+		out := p.tree()
+		if skip != nil {
+			maps.DeleteFunc(out, func(rel, _ string) bool { return skip(rel) })
+		}
+
+		return out
+	}
+
 	connect(peers...)
 
 	var last string
@@ -333,12 +355,13 @@ func converge(t testing.TB, peers ...*peer) map[string]string {
 		}
 
 		same := true
-		first := peers[0].tree()
+		first := tree(peers[0])
 
 		for _, p := range peers[1:] {
-			if !maps.Equal(first, p.tree()) {
+			other := tree(p)
+			if !maps.Equal(first, other) {
 				same = false
-				last = diff(peers[0].Name, first, p.Name, p.tree())
+				last = diff(peers[0].Name, first, p.Name, other)
 			}
 		}
 

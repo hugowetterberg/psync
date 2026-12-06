@@ -1,0 +1,94 @@
+# First sync
+
+What happens when psync pairs a parent folder that already exists on more
+than one machine, such as a `~/Projects` that Syncthing has kept identical,
+and how to move such a folder from Syncthing to psync. The same applies
+whenever a machine's index of a folder starts empty: after the state
+database was lost, and when a forgotten peer is paired again.
+
+## Moving a folder from Syncthing
+
+1. In Syncthing, remove the folder on every machine, or stop Syncthing.
+2. Delete the `.stfolder` marker at the root of the folder on every
+   machine. Syncthing refuses to sync a folder whose marker is gone, so
+   this is also what keeps a Syncthing that is still running from coming
+   back to it.
+3. On one machine, `psync folder add ~/Projects`; on the others, the
+   `psync folder join <id> ~/Projects` that it prints.
+
+`psync folder add` and `join` refuse a directory while a `.stfolder`
+marker shows that Syncthing still manages it: at the folder's root, at the
+root of one of its projects (a folder Syncthing synced per project), or at
+the root of a directory above it. Two sync engines on one tree would undo
+each other's changes. The error names every marker it found.
+
+Syncthing's leftovers are ignored by the built-in defaults, so they are
+neither synced nor removed: `.stignore`, `.stfolder` and `.stversions`
+anywhere below a project, `*.sync-conflict-*` files, and the temporary
+files `.syncthing.*.tmp` and `~syncthing~*.tmp`. At the root of a parent
+folder, `.stfolder` and `.stversions` are never projects. Delete them
+when you no longer want them.
+
+## The first scan
+
+A newly registered folder is scanned completely before it takes part in
+sync, under the scanner's usual rate limits and I/O class. On a large tree
+this takes a while; the daemon logs when the first scan of a folder starts
+and when it is done. Until then:
+
+- the folder is left out of this machine's hello on every sync stream, so
+  no peer sends anything for it;
+- this machine announces nothing for it.
+
+When the scan is done, the streams whose hello left the folder out are
+reopened, and the folder is synced from then on. The scan is retried at
+every dial interval if it fails, for example while the folder is not
+mounted. That the first scan is done is recorded in the database
+(`folder_first_scan`), so a restart does not repeat the wait.
+
+The wait is what makes the merge below possible: an entry of a peer's that
+arrived before the local file was indexed would look like a new file, be
+fetched, and be swapped over the local one, which would then be kept as a
+caught local edit whether or not it was identical.
+
+## Merging by hash
+
+Neither machine has a version of the other's yet, so every pair of entries
+for the same path is concurrent, and is decided by content:
+
+- **Identical content** (the same BLAKE3 hash and exec bit, the same
+  symlink target, or both a directory) is in sync. Both machines merge the
+  two versions, and nothing is transferred or written. The mtimes may
+  differ; each machine keeps its own.
+- **Different content** is an ordinary conflict, decided as any other: an
+  edit beats a delete, a directory beats a file, then the newer mtime
+  wins, then the higher peer ID. The losing version is kept in
+  `<parent>/.psync/conflicts` (see
+  [conflicts](file-sync.md#conflicts)).
+- **A path on one machine only** is a create on the other.
+
+So the transfer is exactly the files that differ and the files one side
+lacks. Git repositories merge the same way: identical objects are found on
+both sides by git sync's negotiation and are not sent, identical refs
+converge, and a branch one machine has alone travels as a pack (see
+[git-sync.md](git-sync.md)).
+
+### Resurrection
+
+There is no shared history to say that a file was deleted. A file deleted
+on one machine while Syncthing was stopped, and still present on another,
+comes back on the machine that deleted it. The same happens after losing
+the state database, and when a forgotten peer is paired again. Delete such
+files again once the first sync is done.
+
+## Testing it
+
+`TestFirstSyncMergesByHash` in `internal/filesync` builds two trees as
+Syncthing would have left them, with differences of every kind, and checks
+what is transferred, what becomes a conflict, and that Syncthing's
+leftovers stay put. Its second machine scans slowly, so that the peer's
+index arrives long before its first scan is done.
+
+`PSYNC_TEST_FIRST_SYNC_TREE=<dir> go test ./internal/filesync -run
+TestFirstSyncRealTree` does the same with two copies of a real parent
+folder (see [development.md](development.md#checks)).
