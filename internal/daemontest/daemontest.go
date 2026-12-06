@@ -20,6 +20,7 @@ import (
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 	"github.com/hugowetterberg/psync/internal/localapi"
 	"github.com/hugowetterberg/psync/internal/peering"
+	"github.com/hugowetterberg/psync/internal/rulesync"
 	"github.com/hugowetterberg/psync/internal/scanner"
 )
 
@@ -47,6 +48,8 @@ type setup struct {
 	activity   activity.Options
 	scanner    []scanner.Option
 	sync       filesync.Options
+	ruleSync   rulesync.Options
+	largeFile  int64
 }
 
 // WithConfig sets locations explicitly. Fields left empty get fresh
@@ -83,6 +86,18 @@ func WithScanner(opts ...scanner.Option) Option {
 // changes quickly.
 func WithSync(opts filesync.Options) Option {
 	return func(s *setup) { s.sync = opts }
+}
+
+// WithRuleSync tunes rule replication (see daemon.Options.RuleSync).
+// Intervals left at zero get short test values.
+func WithRuleSync(opts rulesync.Options) Option {
+	return func(s *setup) { s.ruleSync = opts }
+}
+
+// WithLargeFileLimit sets the size above which a file needs an approval,
+// so that tests need not write 100 MB files.
+func WithLargeFileLimit(n int64) Option {
+	return func(s *setup) { s.largeFile = n }
 }
 
 // WithLogLevel sets the level of the test log output. Defaults to debug.
@@ -170,13 +185,20 @@ func Open(t testing.TB, name string, opts ...Option) (*daemon.Daemon, config.Con
 		syncOpts.PollInterval = 100 * time.Millisecond
 	}
 
+	ruleOpts := s.ruleSync
+	if ruleOpts.DialInterval == 0 {
+		ruleOpts.DialInterval = 200 * time.Millisecond
+	}
+
 	d, err := daemon.Open(t.Context(), daemon.Options{
-		Config:     cfg,
-		Logger:     Logger(t, name, s.level),
-		Migrations: s.migrations,
-		Peering:    peerOpts,
-		Activity:   s.activity,
-		Sync:       syncOpts,
+		Config:         cfg,
+		Logger:         Logger(t, name, s.level),
+		Migrations:     s.migrations,
+		Peering:        peerOpts,
+		Activity:       s.activity,
+		Sync:           syncOpts,
+		RuleSync:       ruleOpts,
+		LargeFileLimit: s.largeFile,
 		// Tests are not throttled; WithScanner options apply on top.
 		ScannerOptions: append([]scanner.Option{
 			scanner.WithByteRate(0), scanner.WithFileRate(0), scanner.WithIdleIO(false),

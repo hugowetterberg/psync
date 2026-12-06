@@ -580,8 +580,22 @@ func (s *session) announceProject(f index.Folder, p index.Project, maxSeq int64)
 			UpToSeq:  uint64(upTo),
 		}
 
+		// Loaded after the entries: an approval committed in between
+		// gives the files it releases a sequence number after them, so
+		// they are sent next round, never skipped.
+		gate, err := e.rules.LargeFileGate(s.ctx, f.FolderID, p.Name)
+		if err != nil {
+			return err //nolint:wrapcheck // already descriptive
+		}
+
 		for _, en := range entries {
 			if hasGitComponent(en.Path) {
+				continue
+			}
+
+			// A large file without an approval is held back; an
+			// approval gives it a new sequence number.
+			if en.Kind == index.File && !en.Deleted && gate.Withheld(en.Path, en.Size) {
 				continue
 			}
 

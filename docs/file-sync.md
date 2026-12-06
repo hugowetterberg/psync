@@ -48,7 +48,9 @@ The stream is symmetric: both sides send the same messages.
   resumes after it if the index ID is still its own, and from the start
   otherwise. The hello also says which projects the sender opted out of.
 - `IndexUpdate` announces up to 1000 entries of one project, in sequence
-  order. At most four may be unacknowledged, so a receiver never queues a
+  order. A live file over the large-file limit that no approval matches
+  is left out; an approval gives it a new sequence number, which sends it
+  (see [large files](rules.md#large-files)). At most four may be unacknowledged, so a receiver never queues a
   whole index.
 - `GetFiles` asks for whole files, `GetChunkList` and `GetRanges` for the
   chunks of a large one; `FileBatch` carries the pieces, many small files
@@ -234,11 +236,9 @@ elsewhere in the meantime come back.
 - `.git` is left alone entirely; git-aware sync is a separate piece of
   work. So is deleting a whole project as a unit: a project whose files
   were all deleted leaves an empty directory on the peers.
-- The 100 MB gate and its approvals belong to rule replication. Until
-  then, files of any size sync.
-- Rules are not replicated, so two machines can disagree about what is
-  ignored. An entry a machine ignores is acknowledged without being
-  stored.
+- Until a rule change has reached a machine, the two can disagree about
+  what is ignored. An entry a machine ignores is acknowledged without
+  being stored.
 - The engine has no command line. Opting out, the trash and conflicts are
   reachable through `filesync.Engine` only. Restoring from the trash and
   resolving a conflict write into the tree without telling the watcher,

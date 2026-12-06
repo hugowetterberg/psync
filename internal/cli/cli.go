@@ -89,6 +89,7 @@ func Command() *cli.Command {
 			daemonCommand(),
 			infoCommand(),
 			peerCommand(),
+			rulesCommand(),
 			systemdCommand(),
 		},
 	}

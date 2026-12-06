@@ -30,6 +30,7 @@ import (
 	"github.com/hugowetterberg/psync/internal/localapi"
 	"github.com/hugowetterberg/psync/internal/peering"
 	"github.com/hugowetterberg/psync/internal/rules"
+	"github.com/hugowetterberg/psync/internal/rulesync"
 	"github.com/hugowetterberg/psync/internal/scanner"
 	"github.com/hugowetterberg/psync/internal/version"
 	"golang.org/x/sys/unix"
@@ -61,6 +62,12 @@ type Options struct {
 	// chunked, the durability primitive and test failpoints. DB, Index,
 	// Rules, Peers, Scanner and Logger are filled in by Open.
 	Sync filesync.Options
+	// RuleSync tunes rule replication. DB, Rules, Peers and Logger are
+	// filled in by Open.
+	RuleSync rulesync.Options
+	// LargeFileLimit is the size above which a file needs an approval to
+	// be synced; 0 means rules.DefaultLargeFileLimit.
+	LargeFileLimit int64
 }
 
 // Daemon is an opened psync daemon, ready to serve.
@@ -76,10 +83,11 @@ type Daemon struct {
 	identity *identity.Identity
 	peers    *peering.Service
 
-	index   *index.Index
-	rules   *rules.Store
-	scanner *scanner.Scanner
-	sync    *filesync.Engine
+	index    *index.Index
+	rules    *rules.Store
+	scanner  *scanner.Scanner
+	sync     *filesync.Engine
+	ruleSync *rulesync.Engine
 
 	activity *activity.Manager
 
@@ -142,7 +150,18 @@ func Open(ctx context.Context, opts Options) (_ *Daemon, outErr error) {
 
 	d.db = conn
 	d.index = index.New(conn)
-	d.rules = rules.NewStore(conn)
+
+	// Rule changes are versioned under this machine's ID, so the
+	// identity comes before the rule store.
+	d.identity, err = identity.LoadOrCreate(cfg.StateDir)
+	if err != nil {
+		return nil, fmt.Errorf("load machine identity: %w", err)
+	}
+
+	d.rules = rules.NewStore(conn,
+		rules.WithSelf(d.identity.ID),
+		rules.WithLargeFileLimit(opts.LargeFileLimit),
+		rules.WithLogger(logger))
 	d.scanner = scanner.New(d.index, d.rules,
 		append([]scanner.Option{scanner.WithLogger(logger)}, opts.ScannerOptions...)...)
 
@@ -152,11 +171,6 @@ func Open(ctx context.Context, opts Options) (_ *Daemon, outErr error) {
 	d.activity, err = activity.New(conn, d.index, d.scanner, d.rules, actOpts)
 	if err != nil {
 		return nil, fmt.Errorf("start activity manager: %w", err)
-	}
-
-	d.identity, err = identity.LoadOrCreate(cfg.StateDir)
-	if err != nil {
-		return nil, fmt.Errorf("load machine identity: %w", err)
 	}
 
 	peerOpts := opts.Peering
@@ -215,6 +229,34 @@ func Open(ctx context.Context, opts Options) (_ *Daemon, outErr error) {
 	}
 
 	d.peers.HandleApproved(d.sync.Handler())
+
+	ruleOpts := opts.RuleSync
+	ruleOpts.DB = conn
+	ruleOpts.Rules = d.rules
+	ruleOpts.Peers = d.peers
+	ruleOpts.Logger = logger
+
+	d.ruleSync, err = rulesync.New(ctx, ruleOpts)
+	if err != nil {
+		return nil, fmt.Errorf("set up rule sync: %w", err)
+	}
+
+	d.peers.HandleApproved(d.ruleSync.Handler())
+
+	// A rule that changed, here or on a peer, takes effect at once: the
+	// projects it covers are rescanned and watched by the new rules, and
+	// file sync sends what an approval released.
+	d.rules.OnChange(func(ev rules.ChangeEvent) {
+		actx := context.WithoutCancel(ctx)
+
+		for _, c := range ev.Changes {
+			if c.Kind == rules.Ignore || c.Kind == rules.Demote {
+				d.activity.RulesChanged(actx, c.Scope)
+			}
+		}
+
+		d.sync.Notify()
+	})
 
 	// Before anything is scanned or synced: what a crash left between a
 	// rename and its index row must not be taken for a local edit.
@@ -340,6 +382,8 @@ func (d *Daemon) listen(ctx context.Context) error {
 		localapi.NewDaemonService(d.info), handlerOpts...))
 	mux.Handle(localv1connect.NewPeerServiceHandler(
 		localapi.NewPeerService(d.peers), handlerOpts...))
+	mux.Handle(localv1connect.NewRuleServiceHandler(
+		localapi.NewRuleService(d.rules, d.index), handlerOpts...))
 
 	d.server = &http.Server{
 		Handler:           mux,
@@ -363,6 +407,11 @@ func (d *Daemon) Index() *index.Index {
 // Rules is the store of ignore and demotion rules.
 func (d *Daemon) Rules() *rules.Store {
 	return d.rules
+}
+
+// RuleSync replicates rules to and from peers.
+func (d *Daemon) RuleSync() *rulesync.Engine {
+	return d.ruleSync
 }
 
 // Scanner runs the cheap scan that keeps the index up to date.
@@ -431,6 +480,12 @@ func (d *Daemon) Serve(ctx context.Context) error {
 		syncErr <- d.sync.Run(peerCtx)
 	}()
 
+	ruleErr := make(chan error, 1)
+
+	go func() {
+		ruleErr <- d.ruleSync.Run(peerCtx)
+	}()
+
 	var serveErr error
 
 	select {
@@ -440,6 +495,8 @@ func (d *Daemon) Serve(ctx context.Context) error {
 		peerErr <- nil
 	case serveErr = <-syncErr:
 		syncErr <- nil
+	case serveErr = <-ruleErr:
+		ruleErr <- nil
 	}
 
 	d.logger.Info("daemon stopping")
@@ -459,6 +516,11 @@ func (d *Daemon) Serve(ctx context.Context) error {
 	err = <-syncErr
 	if err != nil {
 		d.logger.Warn("file sync did not stop cleanly", "err", err)
+	}
+
+	err = <-ruleErr
+	if err != nil {
+		d.logger.Warn("rule sync did not stop cleanly", "err", err)
 	}
 
 	err = <-peerErr
@@ -502,6 +564,10 @@ func (d *Daemon) Close() error {
 
 		if d.sync != nil {
 			errs = append(errs, d.sync.Close())
+		}
+
+		if d.ruleSync != nil {
+			errs = append(errs, d.ruleSync.Close())
 		}
 
 		if d.db != nil {

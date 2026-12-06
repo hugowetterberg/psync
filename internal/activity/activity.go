@@ -692,6 +692,30 @@ func (m *Manager) loadEngine(ctx context.Context, p *project) {
 	p.engine = e
 }
 
+// RulesChanged reloads the ignore and demotion rules of every project the
+// scope covers, and has each of them scanned: the scan stops tracking what
+// a new rule ignores, leaving the files where they are, and picks up what
+// a removed rule no longer ignores. An active project is watched again
+// according to the new rules.
+func (m *Manager) RulesChanged(ctx context.Context, scope rules.Scope) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for _, p := range m.sortedProjects() {
+		if !scope.Covers(p.folder.f.FolderID, p.name) {
+			continue
+		}
+
+		m.loadEngine(ctx, p)
+
+		if p.state == Active {
+			m.rewatch(ctx, p)
+		}
+
+		m.enqueue(p, "", 0)
+	}
+}
+
 // projectDirs lists the directories in a parent folder that are projects.
 func projectDirs(parent string) []string {
 	entries, err := os.ReadDir(parent)

@@ -49,9 +49,10 @@ it.
 - `internal/daemon`: the daemon's lifecycle. Subsystems hang off `Daemon`
   and are started in `Open` and stopped in `Close`. Each one shares the
   daemon's single `*sql.DB`, is exposed through an accessor
-  (`Daemon.Index()`, `Scanner()`, `Peers()`, `Sync()`) for tests and later
-  subsystems, and takes its tuning through one field on `daemon.Options`
-  (`ScannerOptions`, `Peering`, `Sync`) rather than through new `Open`
+  (`Daemon.Index()`, `Scanner()`, `Peers()`, `Sync()`, `Rules()`,
+  `RuleSync()`) for tests and later subsystems, and takes its tuning
+  through one field on `daemon.Options` (`ScannerOptions`, `Peering`,
+  `Sync`, `RuleSync`, `LargeFileLimit`) rather than through new `Open`
   arguments.
   `Close` stops subsystems before closing the database.
 - `internal/db`: the SQLite database and its migrations.
@@ -60,7 +61,10 @@ it.
 - `internal/pathsafe`: validation of every path read from a tree or
   received from a peer, and the case/normalisation fold key.
 - `internal/rules`: the gitignore-syntax rule engine for ignore and
-  demotion rules, the built-in defaults layer and the three database tiers.
+  demotion rules and large-file approvals, the built-in defaults layer,
+  the three database tiers as replicated rows, the large-file gate and the
+  rule history. See [rules.md](rules.md).
+- `internal/rulesync`: replication of rules between peers.
 - `internal/scanner`: the cheap scan, which keeps the index up to date.
 - `internal/watch`: the watcher interface and its fsnotify backend.
   `internal/watch/watchtest` wraps a real watcher to provoke the watch
@@ -294,6 +298,31 @@ on it:
   `internal/filesync/testdata/syncthing-bench.py <files> <size> <dir>`
   times the same workload between two local Syncthing instances.
 
+## Rules
+
+[rules.md](rules.md) describes what rules do and how they replicate. For
+working on them:
+
+- **Every change to a rule goes through `rules.Store`**, never through SQL
+  on the `rule` table: the store gives it a version, records it in the
+  history, releases the large files an approval covers in the same
+  transaction, and tells the listeners. A local change takes an
+  `rules.Actor` naming the caller (`cli`, `app`, `mcp`); the plain `Add`
+  and `Delete` record `local`.
+- **A subsystem that caches rules registers with `Store.OnChange`** (or is
+  told by the daemon's listener, as the activity manager is through
+  `RulesChanged`). The scanner and file sync load rules afresh for every
+  scan and batch, and need nothing.
+- `Store.Changed()` is closed at every committed change to a rule row,
+  versions included; the Follow stream waits on it.
+- Version vectors in `rules` are a copy of file sync's: `filesync`
+  imports `rules`, so the dependency cannot go the other way.
+- Tests of merging use two stores on two databases and move rows with
+  `RowsAfter` and `Merge` (`internal/rules/replica_test.go`); tests of
+  replication run daemons (`internal/rulesync/rulesync_test.go`).
+  `rules.WithClock` makes the times that decide concurrent edits
+  deterministic.
+
 ## Protobuf and Connect
 
 - Sources live in `proto/`, one directory per package and version:
@@ -323,6 +352,9 @@ on it:
   middleware; the caller's identity is `peering.CallerFromContext`.
 - `PairingService` is how peers that cannot otherwise talk learn of each
   other, so it never changes incompatibly, whatever the protocol version.
+- A peer service added without raising the protocol version must
+  handle `Unimplemented` from an older peer by trying again later, as
+  `rulesync` does.
 - The peer protocol range is `peering.ProtocolMin`..`ProtocolMax`. Raise
   `ProtocolMax` when a peer API change needs both sides to know about it,
   and `ProtocolMin` only when dropping support for an old version. Version
@@ -374,6 +406,9 @@ Instances stop when the test ends, or with `Stop()`.
 - `daemontest.WithSync` tunes file sync. Test daemons dial peers every
   200 ms and poll the index every 100 ms, and their scanners are not
   throttled.
+- `daemontest.WithRuleSync` tunes rule replication; test daemons dial
+  every 200 ms. `daemontest.WithLargeFileLimit` lowers the large-file
+  limit, so that tests need not write 100 MB files.
 - A test that replaces the migrations keeps the real ones and adds to
   them: the daemon needs its schema to start.
 - Extend `daemontest` with options as subsystems arrive (listener addresses,

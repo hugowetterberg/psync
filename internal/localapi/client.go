@@ -33,6 +33,7 @@ func HTTPClient(socketPath string) *http.Client {
 type Clients struct {
 	Daemon localv1connect.DaemonServiceClient
 	Peers  localv1connect.PeerServiceClient
+	Rules  localv1connect.RuleServiceClient
 }
 
 // NewClients creates local API clients for the daemon at socketPath.
@@ -42,5 +43,6 @@ func NewClients(socketPath string) Clients {
 	return Clients{
 		Daemon: localv1connect.NewDaemonServiceClient(hc, BaseURL),
 		Peers:  localv1connect.NewPeerServiceClient(hc, BaseURL),
+		Rules:  localv1connect.NewRuleServiceClient(hc, BaseURL),
 	}
 }

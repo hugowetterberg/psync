@@ -14,11 +14,15 @@ const (
 	Ignore Kind = "ignore"
 	// Demote rules take directories off inotify, to be polled instead.
 	Demote Kind = "demote"
+	// Approve rules are large-file approvals: a file over the large-file
+	// limit is synced only if an approval in its project matches it.
+	// Approvals live in the project tier only.
+	Approve Kind = "approve"
 )
 
 // Valid reports whether k is a known kind.
 func (k Kind) Valid() bool {
-	return k == Ignore || k == Demote
+	return k == Ignore || k == Demote || k == Approve
 }
 
 // Tier is the layer a rule sits in. Later tiers override earlier ones.
