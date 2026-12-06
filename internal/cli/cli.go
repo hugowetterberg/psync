@@ -123,6 +123,12 @@ func daemonCommand() *cli.Command {
 				Sources: cli.EnvVars(config.EnvPeerAddr),
 			},
 			&cli.StringFlag{
+				Name:    "mcp-addr",
+				Usage:   "loopback address the MCP server binds",
+				Value:   config.DefaultMCPAddr,
+				Sources: cli.EnvVars(config.EnvMCPAddr),
+			},
+			&cli.StringFlag{
 				Name:    "name",
 				Usage:   "name announced to peers (default: the host name)",
 				Sources: cli.EnvVars("PSYNC_NAME"),
@@ -185,6 +191,7 @@ func runDaemon(ctx context.Context, cmd *cli.Command) (outErr error) {
 	}
 
 	cfg.PeerAddr = cmd.String("peer-addr")
+	cfg.MCPAddr = cmd.String("mcp-addr")
 
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()

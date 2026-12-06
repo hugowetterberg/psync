@@ -140,6 +140,20 @@ highest version both speak. When the ranges don't overlap, pairing still
 works but nothing else will, and `psync peer list` shows the peer as
 needing an upgrade, saying which side is behind.
 
+## Agents (MCP)
+
+The daemon serves MCP on `http://127.0.0.1:8485/mcp`, loopback only. Add
+it to Claude Code with nothing but the URL:
+
+```
+claude mcp add --transport http psync http://127.0.0.1:8485/mcp
+```
+
+`--mcp-addr` or `PSYNC_MCP_ADDR` moves it to another loopback address. An
+agent that has finished calls `sync_status` with its working directory to
+have its changes picked up and see that every online peer has them. See
+[mcp.md](mcp.md) for the tools.
+
 ## Watching and activity states
 
 Each project in a parent folder is active, inactive or dormant. Active

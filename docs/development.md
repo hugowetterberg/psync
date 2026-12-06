@@ -97,6 +97,8 @@ it.
   sync's apply and read by `psync history`. See [status.md](status.md).
 - `internal/status`: gathers what `psync status` reports.
 - `internal/localapi`: local API service implementations and the client.
+- `internal/mcpserver`: the MCP server on loopback: its tools, the `Host`
+  and cross-origin checks, and the conflict diff. See [mcp.md](mcp.md).
 - `internal/logging`: slog setup and the journald handler.
 - `internal/systemd`: the user unit and `sd_notify`.
 - `internal/daemontest`: helpers for running daemons in tests.
@@ -130,7 +132,9 @@ read the bound address back from the daemon). They are flags of
 - `--peer-addr`, `PSYNC_PEER_ADDR`: default `:8486` (`config.PeerAddr`).
 
 Any test that starts a daemon through the CLI passes
-`--peer-addr 127.0.0.1:0`, so it never collides with a real daemon.
+`--peer-addr 127.0.0.1:0 --mcp-addr 127.0.0.1:0`, so it never collides
+with a real daemon. `daemontest` does the same for both, and an instance's
+MCP endpoint is `inst.MCPURL()`.
 
 Parent folders are registered in the database rather than in flags, so a
 test instance gets its own folders by having its own state directory.
@@ -493,6 +497,27 @@ The user unit is `internal/systemd/psync.service`, a template rendered by
 the database is migrated and the socket is listening, so
 `systemctl --user start psync` returns only when the daemon is usable. See
 [running.md](running.md) for installing it.
+
+## MCP
+
+[mcp.md](mcp.md) describes the server. For working on it:
+
+- **Tools call the subsystems in-process**, as the local API services
+  do, and change rules only through `rules.Store` with
+  `mcpserver.Actor`. A tool that writes into a tree uses an existing
+  engine method (`ResolveConflict`, `RestoreTrash`); never write files
+  from the MCP package.
+- **Nothing acts on a GET.** The server is stateless, so the SDK refuses
+  GET and DELETE; anything mounted beside `/mcp` on the listener must
+  keep to that, since `http.CrossOriginProtection` lets safe methods
+  through.
+- **No peer or admin tools**, and no tool that forwards to a peer.
+- Tool results are typed structs with `json` and `jsonschema` tags; the
+  SDK derives the schemas from them. Tests decode the structured result
+  into the same exported types (`internal/mcpserver/harness_test.go`
+  connects with the SDK's streamable HTTP client, as Claude Code would).
+- Tests of the HTTP checks send raw requests (`http_test.go`); tests of
+  the tools run two paired daemons, as `rulesync`'s do.
 
 ## Merging parallel branches
 

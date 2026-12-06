@@ -62,7 +62,7 @@ func TestUnderSystemdUserUnit(t *testing.T) {
 			"--config-dir=" + cfg.ConfigDir,
 			"--socket=" + cfg.SocketPath,
 		},
-		Environment: []string{"PSYNC_LOG_LEVEL=debug", "PSYNC_PEER_ADDR=127.0.0.1:0"},
+		Environment: []string{"PSYNC_LOG_LEVEL=debug", "PSYNC_PEER_ADDR=127.0.0.1:0", "PSYNC_MCP_ADDR=127.0.0.1:0"},
 	})
 	if err != nil {
 		t.Fatal(err)

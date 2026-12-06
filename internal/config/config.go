@@ -21,6 +21,7 @@ const (
 	EnvConfigDir = "PSYNC_CONFIG_DIR"
 	EnvSocket    = "PSYNC_SOCKET"
 	EnvPeerAddr  = "PSYNC_PEER_ADDR"
+	EnvMCPAddr   = "PSYNC_MCP_ADDR"
 )
 
 const (
@@ -34,6 +35,10 @@ const (
 	// so that a Tailscale address that appears after startup is covered
 	// without rebinding.
 	DefaultPeerAddr = ":8486"
+	// DefaultMCPAddr is where the MCP server listens: loopback only, so
+	// that Claude Code connects to http://127.0.0.1:8485/mcp with no
+	// certificate to trust.
+	DefaultMCPAddr = "127.0.0.1:8485"
 )
 
 // Config holds the resolved locations for one psync instance.
@@ -49,6 +54,10 @@ type Config struct {
 	// PeerAddr is the peer listener's address. Tests use 127.0.0.1:0
 	// and read the bound address back from the daemon.
 	PeerAddr string
+	// MCPAddr is the MCP listener's address. It must be a loopback
+	// address. Tests use 127.0.0.1:0 and read the bound address back
+	// from the daemon.
+	MCPAddr string
 }
 
 // DatabasePath is the path of the state database.
@@ -85,6 +94,10 @@ func (c Config) Resolve() (Config, error) {
 
 	if c.PeerAddr == "" {
 		c.PeerAddr = DefaultPeerAddr
+	}
+
+	if c.MCPAddr == "" {
+		c.MCPAddr = DefaultMCPAddr
 	}
 
 	for _, p := range []*string{&c.StateDir, &c.ConfigDir, &c.SocketPath} {

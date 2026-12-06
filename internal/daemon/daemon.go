@@ -30,6 +30,7 @@ import (
 	"github.com/hugowetterberg/psync/internal/identity"
 	"github.com/hugowetterberg/psync/internal/index"
 	"github.com/hugowetterberg/psync/internal/localapi"
+	"github.com/hugowetterberg/psync/internal/mcpserver"
 	"github.com/hugowetterberg/psync/internal/peering"
 	"github.com/hugowetterberg/psync/internal/rules"
 	"github.com/hugowetterberg/psync/internal/rulesync"
@@ -104,6 +105,13 @@ type Daemon struct {
 
 	statusOpts status.Options
 	folders    *localapi.FolderService
+
+	// mcpListener and mcpServer serve MCP on loopback.
+	mcpListener net.Listener
+	mcpServer   *http.Server
+	// stopMCP cancels the context of every MCP request, so that a call
+	// waiting for peers does not hold up shutdown.
+	stopMCP context.CancelFunc
 
 	closeOnce sync.Once
 	closeErr  error
@@ -300,12 +308,18 @@ func Open(ctx context.Context, opts Options) (_ *Daemon, outErr error) {
 		return nil, err
 	}
 
+	err = d.listenMCP(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	logger.InfoContext(ctx, "daemon ready",
 		"version", d.info.Version,
 		"state_dir", cfg.StateDir,
 		"config_dir", cfg.ConfigDir,
 		"socket", cfg.SocketPath,
 		"peer_addr", d.peers.Addr().String(),
+		"mcp_addr", d.mcpListener.Addr().String(),
 		"id", d.identity.ID,
 		"schema_version", res.SchemaVersion,
 		"migrations_applied", len(res.Applied))
@@ -466,6 +480,52 @@ func (d *Daemon) listen(ctx context.Context) error {
 	return nil
 }
 
+// listenMCP binds the MCP listener, which must be on loopback, and sets
+// up the server that Serve runs on it.
+func (d *Daemon) listenMCP(ctx context.Context) error {
+	l, err := mcpserver.Listen(ctx, d.cfg.MCPAddr)
+	if err != nil {
+		return err
+	}
+
+	d.mcpListener = l
+
+	srv := mcpserver.New(mcpserver.Options{
+		Logger:   d.logger.With("listener", "mcp"),
+		Index:    d.index,
+		Activity: d.activity,
+		Scanner:  d.scanner,
+		Sync:     d.sync,
+		Rules:    d.rules,
+		Peers:    d.peers,
+		Status:   status.New(d.index, d.activity, d.sync, d.peers, d.statusOpts),
+		Git:      d.git,
+		Version:  d.info.Version,
+	})
+
+	handler, err := srv.Handler(l.Addr())
+	if err != nil {
+		return err
+	}
+
+	baseCtx, stop := context.WithCancel(context.Background())
+	d.stopMCP = stop
+
+	d.mcpServer = &http.Server{
+		Handler:           handler,
+		BaseContext:       func(net.Listener) context.Context { return baseCtx },
+		ReadHeaderTimeout: 10 * time.Second,
+		ErrorLog:          slog.NewLogLogger(d.logger.Handler(), slog.LevelWarn),
+	}
+
+	return nil
+}
+
+// MCPAddr is the address the MCP listener is bound to.
+func (d *Daemon) MCPAddr() net.Addr {
+	return d.mcpListener.Addr()
+}
+
 // DB is the state database.
 func (d *Daemon) DB() *sql.DB {
 	return d.db
@@ -531,6 +591,12 @@ func (d *Daemon) Serve(ctx context.Context) error {
 		errc <- d.server.Serve(d.listener)
 	}()
 
+	mcpErr := make(chan error, 1)
+
+	go func() {
+		mcpErr <- d.mcpServer.Serve(d.mcpListener)
+	}()
+
 	peerCtx, stopPeers := context.WithCancel(ctx)
 	defer stopPeers()
 
@@ -583,6 +649,7 @@ func (d *Daemon) Serve(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 	case serveErr = <-errc:
+	case serveErr = <-mcpErr:
 	case serveErr = <-peerErr:
 		peerErr <- nil
 	case serveErr = <-syncErr:
@@ -599,6 +666,15 @@ func (d *Daemon) Serve(ctx context.Context) error {
 	err := d.server.Shutdown(shutdownCtx)
 	if err != nil {
 		d.logger.Warn("local API did not shut down cleanly", "err", err)
+	}
+
+	// A call waiting for peers would hold Shutdown for as long as it
+	// waits; its context ends first.
+	d.stopMCP()
+
+	err = d.mcpServer.Shutdown(shutdownCtx)
+	if err != nil {
+		d.logger.Warn("MCP server did not shut down cleanly", "err", err)
 	}
 
 	// Sync streams are long-lived requests on the peer listener; they
@@ -651,6 +727,15 @@ func (d *Daemon) Close() error {
 		if d.listener != nil {
 			errs = append(errs, ignoreClosed(d.listener.Close()))
 			_ = os.Remove(d.cfg.SocketPath)
+		}
+
+		if d.mcpServer != nil {
+			d.stopMCP()
+			errs = append(errs, ignoreClosed(d.mcpServer.Close()))
+		}
+
+		if d.mcpListener != nil {
+			errs = append(errs, ignoreClosed(d.mcpListener.Close()))
 		}
 
 		if d.folders != nil {

@@ -142,6 +142,7 @@ func NewConfig(t testing.TB) config.Config {
 		ConfigDir:  filepath.Join(base, "config"),
 		SocketPath: filepath.Join(sockDir, config.SocketName),
 		PeerAddr:   "127.0.0.1:0",
+		MCPAddr:    "127.0.0.1:0",
 	}
 }
 
@@ -180,6 +181,10 @@ func Open(t testing.TB, name string, opts ...Option) (*daemon.Daemon, config.Con
 
 	if cfg.PeerAddr == "" {
 		cfg.PeerAddr = fresh.PeerAddr
+	}
+
+	if cfg.MCPAddr == "" {
+		cfg.MCPAddr = fresh.MCPAddr
 	}
 
 	peerOpts := s.peering
@@ -303,6 +308,11 @@ func (inst *Instance) Stop() error {
 // PeerAddr is the address the instance's peer listener is bound to.
 func (inst *Instance) PeerAddr() string {
 	return inst.Daemon.Peers().Addr().String()
+}
+
+// MCPURL is the URL of the instance's MCP endpoint.
+func (inst *Instance) MCPURL() string {
+	return "http://" + inst.Daemon.MCPAddr().String() + "/mcp"
 }
 
 // ID is the instance's peer identity.

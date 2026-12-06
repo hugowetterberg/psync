@@ -289,7 +289,8 @@ elsewhere in the meantime come back.
   what is ignored. An entry a machine ignores is acknowledged without
   being stored.
 - Opting out and in have commands (see [status.md](status.md)); the
-  trash and conflicts are reachable through `filesync.Engine` only.
+  trash and conflicts are reachable over MCP (see [mcp.md](mcp.md)) and
+  through `filesync.Engine`, not yet through the local API.
   Restoring from the trash and resolving a conflict write into the tree
   without telling the watcher, so those writes count as the user's
   activity.

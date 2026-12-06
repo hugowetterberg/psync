@@ -148,8 +148,8 @@ Rule IDs may be shortened to any prefix only one rule has.
 
 ## What is not there yet
 
-- MCP and the desktop app are separate pieces of work; the local API is
-  what they will use.
+- The desktop app is a separate piece of work; the local API is what it
+  will use. MCP changes rules in-process, as `mcp` (see [mcp.md](mcp.md)).
 - The large-file limit is set by `daemon.Options.LargeFileLimit` only;
   there is no flag for it.
 - A directory a peer deletes can take a held-back large file in it into
