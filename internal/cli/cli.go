@@ -22,8 +22,8 @@ import (
 	"github.com/hugowetterberg/psync/internal/db"
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 	"github.com/hugowetterberg/psync/internal/gitsync"
-	"github.com/hugowetterberg/psync/internal/localapi"
 	"github.com/hugowetterberg/psync/internal/identity"
+	"github.com/hugowetterberg/psync/internal/localapi"
 	"github.com/hugowetterberg/psync/internal/logging"
 	"github.com/hugowetterberg/psync/internal/peering"
 	"github.com/hugowetterberg/psync/internal/systemd"
@@ -88,9 +88,13 @@ func Command() *cli.Command {
 		},
 		Commands: []*cli.Command{
 			daemonCommand(),
+			folderCommand(),
+			historyCommand(),
 			infoCommand(),
 			peerCommand(),
+			projectCommand(),
 			rulesCommand(),
+			statusCommand(),
 			systemdCommand(),
 		},
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/hugowetterberg/psync/internal/filesync"
 	"github.com/hugowetterberg/psync/internal/gen/psync/local/v1/localv1connect"
 	"github.com/hugowetterberg/psync/internal/gitsync"
+	"github.com/hugowetterberg/psync/internal/history"
 	"github.com/hugowetterberg/psync/internal/identity"
 	"github.com/hugowetterberg/psync/internal/index"
 	"github.com/hugowetterberg/psync/internal/localapi"
@@ -33,6 +34,7 @@ import (
 	"github.com/hugowetterberg/psync/internal/rules"
 	"github.com/hugowetterberg/psync/internal/rulesync"
 	"github.com/hugowetterberg/psync/internal/scanner"
+	"github.com/hugowetterberg/psync/internal/status"
 	"github.com/hugowetterberg/psync/internal/version"
 	"golang.org/x/sys/unix"
 )
@@ -72,6 +74,9 @@ type Options struct {
 	// Git tunes git-aware sync: the git binary and intervals. DB, Index,
 	// Peers and Logger are filled in by Open.
 	Git gitsync.Options
+	// Status tunes what status reports, such as how old a lock file
+	// has to be to count as stale.
+	Status status.Options
 }
 
 // Daemon is an opened psync daemon, ready to serve.
@@ -97,6 +102,9 @@ type Daemon struct {
 
 	activity *activity.Manager
 
+	statusOpts status.Options
+	folders    *localapi.FolderService
+
 	closeOnce sync.Once
 	closeErr  error
 }
@@ -116,8 +124,9 @@ func Open(ctx context.Context, opts Options) (_ *Daemon, outErr error) {
 	}
 
 	d := Daemon{
-		cfg:    cfg,
-		logger: logger,
+		cfg:        cfg,
+		logger:     logger,
+		statusOpts: opts.Status,
 	}
 
 	defer func() {
@@ -441,6 +450,12 @@ func (d *Daemon) listen(ctx context.Context) error {
 		localapi.NewPeerService(d.peers), handlerOpts...))
 	mux.Handle(localv1connect.NewRuleServiceHandler(
 		localapi.NewRuleService(d.rules, d.index), handlerOpts...))
+	mux.Handle(localv1connect.NewStatusServiceHandler(
+		localapi.NewStatusService(d.info,
+			status.New(d.index, d.activity, d.sync, d.peers, d.statusOpts),
+			history.NewStore(d.db), d.peers), handlerOpts...))
+	d.folders = localapi.NewFolderService(d.index, d.scanner, d.activity, d.sync, d.logger)
+	mux.Handle(localv1connect.NewFolderServiceHandler(d.folders, handlerOpts...))
 
 	d.server = &http.Server{
 		Handler:           mux,
@@ -636,6 +651,10 @@ func (d *Daemon) Close() error {
 		if d.listener != nil {
 			errs = append(errs, ignoreClosed(d.listener.Close()))
 			_ = os.Remove(d.cfg.SocketPath)
+		}
+
+		if d.folders != nil {
+			d.folders.Close()
 		}
 
 		if d.peers != nil {

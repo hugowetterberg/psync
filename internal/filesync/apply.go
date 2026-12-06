@@ -2,6 +2,7 @@ package filesync
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hugowetterberg/psync/internal/history"
 	"github.com/hugowetterberg/psync/internal/index"
 	"github.com/hugowetterberg/psync/internal/pathsafe"
 	"github.com/hugowetterberg/psync/internal/rules"
@@ -1693,6 +1695,11 @@ func (ap *applier) commit(ctx context.Context, complete bool) error {
 			return err
 		}
 
+		err = history.Record(ctx, tx, project, time.Unix(0, now), ap.historyOf(owners))
+		if err != nil {
+			return err
+		}
+
 		versions, err := newVersionWriter(ctx, tx, project)
 		if err != nil {
 			return err
@@ -1720,6 +1727,52 @@ func (ap *applier) commit(ctx context.Context, complete bool) error {
 
 		return nil
 	})
+}
+
+// historyOf describes the changes actions made to the tree, for the
+// project's history. Directories created only to hold something else are
+// left out.
+func (ap *applier) historyOf(acts []*action) []history.Change {
+	out := make([]history.Change, 0, len(acts))
+
+	for _, a := range acts {
+		if a.implicit {
+			continue
+		}
+
+		r := a.remote
+
+		if r.Deleted && (a.local == nil || a.local.Deleted) {
+			// There was nothing here to delete.
+			continue
+		}
+
+		c := history.Change{
+			Path:         r.Path,
+			Kind:         r.Kind,
+			Size:         r.Size,
+			ChangedBy:    cmp.Or(a.modifiedBy, ap.b.peer),
+			ReceivedFrom: ap.b.peer,
+		}
+
+		switch {
+		case r.Deleted:
+			c.Op = history.Delete
+			c.Size = 0
+
+			if a.local != nil {
+				c.Kind = a.local.Kind
+			}
+		case a.local != nil && !a.local.Deleted:
+			c.Op = history.Modify
+		default:
+			c.Op = history.Create
+		}
+
+		out = append(out, c)
+	}
+
+	return out
 }
 
 // commitVersion gives the local entry its new version, unless the entry

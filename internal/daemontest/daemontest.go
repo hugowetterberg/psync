@@ -23,6 +23,7 @@ import (
 	"github.com/hugowetterberg/psync/internal/peering"
 	"github.com/hugowetterberg/psync/internal/rulesync"
 	"github.com/hugowetterberg/psync/internal/scanner"
+	"github.com/hugowetterberg/psync/internal/status"
 )
 
 // Instance is a daemon running in the test process.
@@ -52,6 +53,7 @@ type setup struct {
 	ruleSync   rulesync.Options
 	largeFile  int64
 	git        gitsync.Options
+	status     status.Options
 }
 
 // WithConfig sets locations explicitly. Fields left empty get fresh
@@ -106,6 +108,12 @@ func WithLargeFileLimit(n int64) Option {
 // at zero get short test values.
 func WithGit(opts gitsync.Options) Option {
 	return func(s *setup) { s.git = opts }
+}
+
+// WithStatus tunes what status reports (see daemon.Options.Status), such as
+// how old a lock file has to be to count as stale.
+func WithStatus(opts status.Options) Option {
+	return func(s *setup) { s.status = opts }
 }
 
 // WithLogLevel sets the level of the test log output. Defaults to debug.
@@ -221,6 +229,7 @@ func Open(t testing.TB, name string, opts ...Option) (*daemon.Daemon, config.Con
 		RuleSync:       ruleOpts,
 		LargeFileLimit: s.largeFile,
 		Git:            gitOpts,
+		Status:         s.status,
 		// Tests are not throttled; WithScanner options apply on top.
 		ScannerOptions: append([]scanner.Option{
 			scanner.WithByteRate(0), scanner.WithFileRate(0), scanner.WithIdleIO(false),

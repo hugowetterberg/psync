@@ -281,9 +281,10 @@ elsewhere in the meantime come back.
 - Until a rule change has reached a machine, the two can disagree about
   what is ignored. An entry a machine ignores is acknowledged without
   being stored.
-- The engine has no command line. Opting out, the trash and conflicts are
-  reachable through `filesync.Engine` only. Restoring from the trash and
-  resolving a conflict write into the tree without telling the watcher,
-  so those writes count as the user's activity.
+- Opting out and in have commands (see [status.md](status.md)); the
+  trash and conflicts are reachable through `filesync.Engine` only.
+  Restoring from the trash and resolving a conflict write into the tree
+  without telling the watcher, so those writes count as the user's
+  activity.
 - The power-loss tests simulate the loss by damaging files between a
   failpoint and a restart. Nothing drops a real page cache.

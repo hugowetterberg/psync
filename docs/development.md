@@ -41,7 +41,10 @@ it.
 - `cmd/psync`: `main` only; it calls `internal/cli`.
 - `cmd/psync-app`: the desktop app, when it arrives.
 - `internal/cli`: the command tree (urfave/cli v3). One function per
-  command, returning `*cli.Command`, wired into `Command()`.
+  command, returning `*cli.Command`, wired into `Command()` in
+  alphabetical order. Every command shares the package's namespace, so
+  name a helper after its command (`writeRuleHistory`, not
+  `writeHistory`) rather than after what it does in general.
 - `internal/config`: locating an instance (state, config, socket).
 - `internal/identity`: the machine's key, certificate and fingerprint.
 - `internal/peering`: the peer listener, pairing, the peer rows and the
@@ -52,8 +55,8 @@ it.
   (`Daemon.Index()`, `Scanner()`, `Peers()`, `Sync()`, `Rules()`,
   `RuleSync()`, `Git()`) for tests and later subsystems, and takes its
   tuning through one field on `daemon.Options` (`ScannerOptions`,
-  `Peering`, `Sync`, `RuleSync`, `LargeFileLimit`, `Git`) rather than
-  through new `Open` arguments. `Git()` is nil when the git binary is
+  `Peering`, `Sync`, `RuleSync`, `LargeFileLimit`, `Git`, `Status`)
+  rather than through new `Open` arguments. `Git()` is nil when the git binary is
   missing.
   `Close` stops subsystems before closing the database.
 - `internal/db`: the SQLite database and its migrations.
@@ -82,6 +85,9 @@ it.
   See [git-sync.md](git-sync.md).
 - `internal/treefs`: file operations relative to open directories that
   never follow a symlink, with `renameat2` and `syncfs`.
+- `internal/history`: the change history of a project, written by file
+  sync's apply and read by `psync history`. See [status.md](status.md).
+- `internal/status`: gathers what `psync status` reports.
 - `internal/localapi`: local API service implementations and the client.
 - `internal/logging`: slog setup and the journald handler.
 - `internal/systemd`: the user unit and `sd_notify`.
@@ -455,6 +461,8 @@ Instances stop when the test ends, or with `Stop()`.
 - `daemontest.WithRuleSync` tunes rule replication; test daemons dial
   every 200 ms. `daemontest.WithLargeFileLimit` lowers the large-file
   limit, so that tests need not write 100 MB files.
+- `daemontest.WithStatus` tunes what `psync status` reports, such as the
+  age at which a lock file counts as stale.
 - A test that replaces the migrations keeps the real ones and adds to
   them: the daemon needs its schema to start.
 - Extend `daemontest` with options as subsystems arrive (listener addresses,
@@ -481,6 +489,14 @@ When a merge conflicts:
 - Migrations: they merge as a set (see [Migrations](#migrations)), so two
   branches only collide if they picked the same timestamp ID. Give the later
   one a new timestamp; never renumber a migration that is already on `main`.
+- Additive lists that every subsystem extends (`daemon.Options`, the
+  `Daemon` fields, `daemontest`'s options and its `daemon.Open` call,
+  `localapi.Clients`, the mux in `daemon.listen`, `Command()`'s
+  commands) conflict on nearly every merge: keep every side's entries,
+  then `gofmt`. In `Serve` and `Close`, each subsystem keeps its own
+  start, stop and close block.
+- Two branches can each add a package-level name to the same package
+  without a textual conflict; `go vet ./...` finds the clash.
 - After the merge, run every check under [Checks](#checks), including the
   `CGO_ENABLED=0` build, and fix breakage in a separate commit on `main`.
 

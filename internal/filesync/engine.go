@@ -23,6 +23,7 @@ import (
 	"connectrpc.com/connect"
 	peerv1 "github.com/hugowetterberg/psync/internal/gen/psync/peer/v1"
 	"github.com/hugowetterberg/psync/internal/gen/psync/peer/v1/peerv1connect"
+	"github.com/hugowetterberg/psync/internal/history"
 	"github.com/hugowetterberg/psync/internal/index"
 	"github.com/hugowetterberg/psync/internal/peering"
 	"github.com/hugowetterberg/psync/internal/rules"
@@ -703,6 +704,11 @@ func (e *Engine) maintain(ctx context.Context) {
 
 	e.releaseAll(ctx)
 
+	_, err = history.NewStore(e.opts.DB).Prune(ctx, time.Now().Add(-history.Retention))
+	if err != nil && ctx.Err() == nil {
+		e.log.Warn("prune history", "err", err)
+	}
+
 	err = e.st.pruneChunks(ctx)
 	if err != nil && ctx.Err() == nil {
 		e.log.Warn("prune chunk index", "err", err)
@@ -879,4 +885,14 @@ func (e *Engine) WaitInSync(ctx context.Context, folderID, project string) ([]Pe
 			return status, ctx.Err()
 		}
 	}
+}
+
+// Connected reports whether a sync stream with the peer is open.
+func (e *Engine) Connected(peer string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	s := e.sessions[peer]
+
+	return s != nil && s.established.Load()
 }

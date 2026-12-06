@@ -350,12 +350,12 @@ func rulesHistoryCommand() *cli.Command {
 				return fmt.Errorf("list rule history: %w", err)
 			}
 
-			return writeHistory(cmd.Root().Writer, res.GetChanges())
+			return writeRuleHistory(cmd.Root().Writer, res.GetChanges())
 		},
 	}
 }
 
-func writeHistory(w io.Writer, cs []*localv1.RuleChange) error {
+func writeRuleHistory(w io.Writer, cs []*localv1.RuleChange) error {
 	if len(cs) == 0 {
 		_, err := fmt.Fprintln(w, "No changes.")
 
