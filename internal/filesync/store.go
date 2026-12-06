@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -435,6 +437,36 @@ WHERE e.project = ? AND e.path >= ? AND e.path < ? AND e.deleted = 0`,
 	}
 
 	return out, allStamped, rows.Err()
+}
+
+// liveEntries returns every live entry of a project, and the paths of
+// those that still have to be stamped.
+func (s *store) liveEntries(ctx context.Context, project int64) (map[string]Entry, map[string]bool, error) {
+	rows, err := s.db.QueryContext(ctx, entrySelect+`
+WHERE e.project = ? AND e.deleted = 0`, project)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list live entries: %w", err)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[string]Entry)
+	unstamped := make(map[string]bool)
+
+	for rows.Next() {
+		e, stamped, err := scanEntry(rows)
+		if err != nil {
+			return nil, nil, fmt.Errorf("read live entry: %w", err)
+		}
+
+		out[e.Path] = e
+
+		if !stamped {
+			unstamped[e.Path] = true
+		}
+	}
+
+	return out, unstamped, rows.Err()
 }
 
 // entriesAfter returns up to limit stamped entries of a project with a
@@ -1124,15 +1156,42 @@ func boolInt(b bool) int64 {
 	return 0
 }
 
-// hasGitComponent reports whether a path is, or lies inside, a .git entry.
-// Repositories are not replicated as plain files, so file sync leaves them
-// alone.
-func hasGitComponent(p string) bool {
-	for c := range strings.SplitSeq(p, "/") {
-		if c == ".git" {
-			return true
-		}
+// gitLocal reports whether an entry belongs to the part of a repository
+// that is not replicated as files. Inside a .git directory, file sync
+// carries the config, the description, the hooks and info; objects, refs,
+// the index, reflogs and everything else are git sync's, or stay on the
+// machine. The .git directory itself is an entry like any other
+// directory, so that it is created and deleted with the repository; a
+// .git file, as a worktree or a submodule has, names a directory outside
+// the tree and stays local.
+func gitLocal(p string, kind index.Kind) bool {
+	parts := strings.Split(p, "/")
+
+	i := slices.Index(parts, ".git")
+	if i < 0 {
+		return false
 	}
 
-	return false
+	rest := parts[i+1:]
+
+	switch {
+	case len(rest) == 0:
+		return kind != index.Dir
+	case slices.Contains(rest, ".git"), strings.HasSuffix(rest[len(rest)-1], ".lock"):
+		return true
+	}
+
+	switch rest[0] {
+	case "config", "description":
+		return len(rest) != 1 || kind == index.Dir
+	case "hooks", "info":
+		return false
+	default:
+		return true
+	}
+}
+
+// isGitDir reports whether a path names a .git entry itself.
+func isGitDir(p string) bool {
+	return path.Base(p) == ".git"
 }

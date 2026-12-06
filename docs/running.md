@@ -2,7 +2,10 @@
 
 `psync` is both the daemon and the command line. It is pure Go, so a
 static binary built with `CGO_ENABLED=0` runs on any Linux machine. git is
-a runtime dependency of the daemon.
+a runtime dependency of the daemon: it syncs repositories by running
+`git`, found on `PATH` or named with `psync daemon --git` (`PSYNC_GIT`).
+Without git the daemon runs, logs that git-aware sync is off, and syncs
+files only.
 
 ## As a systemd user unit
 
@@ -160,6 +163,31 @@ sudo sysctl fs.inotify.max_user_watches=524288
 ```
 
 (and the same line in `/etc/sysctl.d/` to keep it).
+
+## Git repositories
+
+A repository in a project is synced with git's own means rather than as
+files: commits, branches, tags and stashes made on one machine appear on
+the others, and `git gc` on one machine changes nothing anywhere else.
+[git-sync.md](git-sync.md) has the details. What to know when using it:
+
+- The checked-out branch follows too, since the working tree does. After
+  a commit on one machine, `git status` on the others is clean.
+- The index is each machine's own. Changes staged on one machine are not
+  staged on the others, and are unstaged where a peer's commit moves the
+  checked-out branch.
+- When two machines commit on the same branch before they have synced,
+  the newer commit stays on the branch, and the other is kept at
+  `refs/psync-conflict/<peer ID>/<branch>`. It shows in `git log --all`.
+  Merge or rebase it, then delete the ref with `git update-ref -d`.
+- A lock file left behind by a git command that died (`index.lock`,
+  `refs/heads/main.lock`) blocks syncing that repository. psync logs it
+  once it is 15 minutes old and never removes it; remove it yourself.
+- Repositories that use the reftable ref format are not synced, and are
+  logged as unsupported.
+- An approved peer can write a repository's `config` and `hooks`, which
+  is code execution as you. That is inherent in syncing repositories, and
+  it is why pairing needs a confirmation on both machines.
 
 ## Upgrades and the database schema
 

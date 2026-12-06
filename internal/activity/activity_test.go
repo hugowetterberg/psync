@@ -508,8 +508,16 @@ func TestScheduledScansAreSpreadOut(t *testing.T) {
 		}
 	}
 
+	// The writes' events must be handled before the projects rest, or
+	// they wake them again afterwards.
+	e.quiesce()
+
 	e.clock.Advance(activity.DefaultActiveTimeout)
 	e.m.Evaluate(ctx)
+
+	// That evaluation may itself have started a scheduled scan of a; it
+	// has to be counted before the gap is measured.
+	e.quiesce()
 
 	// Every project is due now; only one scan starts per gap.
 	total := func() int { return e.scanCount("a", true) + e.scanCount("b", true) + e.scanCount("c", true) }

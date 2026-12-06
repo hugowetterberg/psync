@@ -814,6 +814,38 @@ func (e *Engine) SyncStatus(ctx context.Context, folderID, project string) ([]Pe
 	return out, nil
 }
 
+// WaitReceived waits until this machine has applied a peer's index of a
+// project up to the peer's sequence number seq, and committed it: the
+// peer's working-tree files up to there are in place. It returns ctx's
+// error if that does not happen in time, as when no stream with the peer
+// is open. Git sync uses it to move a checked-out branch only after the
+// files the new commit belongs to have arrived.
+func (e *Engine) WaitReceived(ctx context.Context, peer, folderID, project string, seq int64) error {
+	for {
+		ref, ok, err := e.lookup(ctx, folderID, project)
+		if err != nil {
+			return err
+		}
+
+		if ok {
+			pp, known, err := e.st.peerProject(ctx, peer, ref.Project.ID)
+			if err != nil {
+				return err
+			}
+
+			if known && pp.RecvSeq >= seq {
+				return nil
+			}
+		}
+
+		select {
+		case <-time.After(25 * time.Millisecond):
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for %s's files of %s: %w", peer, project, ctx.Err())
+		}
+	}
+}
+
 // WaitInSync waits until every connected peer has the local versions of
 // a project in place, or ctx ends. Peers that are not connected are not
 // waited for.

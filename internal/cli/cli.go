@@ -21,6 +21,7 @@ import (
 	"github.com/hugowetterberg/psync/internal/daemon"
 	"github.com/hugowetterberg/psync/internal/db"
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
+	"github.com/hugowetterberg/psync/internal/gitsync"
 	"github.com/hugowetterberg/psync/internal/localapi"
 	"github.com/hugowetterberg/psync/internal/identity"
 	"github.com/hugowetterberg/psync/internal/logging"
@@ -129,6 +130,12 @@ func daemonCommand() *cli.Command {
 				Sources: cli.EnvVars("PSYNC_PEER_ANNOUNCE"),
 			},
 			&cli.StringFlag{
+				Name:    "git",
+				Usage:   "git binary used for syncing repositories",
+				Value:   "git",
+				Sources: cli.EnvVars("PSYNC_GIT"),
+			},
+			&cli.StringFlag{
 				Name:    "log-format",
 				Usage:   "auto, journal, text or json; auto uses the journal under systemd",
 				Value:   string(logging.FormatAuto),
@@ -185,6 +192,7 @@ func runDaemon(ctx context.Context, cmd *cli.Command) (outErr error) {
 			Name:     cmd.String("name"),
 			Announce: cmd.StringSlice("peer-announce"),
 		},
+		Git: gitsync.Options{Git: cmd.String("git")},
 	})
 	if err != nil {
 		return err

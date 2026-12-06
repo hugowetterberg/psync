@@ -140,7 +140,7 @@ func (src *source) open(p string) (*os.File, treefs.Stat, error) {
 		return nil, treefs.Stat{}, fs.ErrNotExist
 	}
 
-	if pathsafe.CheckPath(p) != nil || hasGitComponent(p) {
+	if pathsafe.CheckPath(p) != nil || gitLocal(p, index.File) {
 		return nil, treefs.Stat{}, fs.ErrNotExist
 	}
 

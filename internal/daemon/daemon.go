@@ -25,6 +25,7 @@ import (
 	"github.com/hugowetterberg/psync/internal/db"
 	"github.com/hugowetterberg/psync/internal/filesync"
 	"github.com/hugowetterberg/psync/internal/gen/psync/local/v1/localv1connect"
+	"github.com/hugowetterberg/psync/internal/gitsync"
 	"github.com/hugowetterberg/psync/internal/identity"
 	"github.com/hugowetterberg/psync/internal/index"
 	"github.com/hugowetterberg/psync/internal/localapi"
@@ -68,6 +69,9 @@ type Options struct {
 	// LargeFileLimit is the size above which a file needs an approval to
 	// be synced; 0 means rules.DefaultLargeFileLimit.
 	LargeFileLimit int64
+	// Git tunes git-aware sync: the git binary and intervals. DB, Index,
+	// Peers and Logger are filled in by Open.
+	Git gitsync.Options
 }
 
 // Daemon is an opened psync daemon, ready to serve.
@@ -88,6 +92,8 @@ type Daemon struct {
 	scanner  *scanner.Scanner
 	sync     *filesync.Engine
 	ruleSync *rulesync.Engine
+	// git is nil when the git binary is missing.
+	git *gitsync.Engine
 
 	activity *activity.Manager
 
@@ -257,6 +263,7 @@ func Open(ctx context.Context, opts Options) (_ *Daemon, outErr error) {
 
 		d.sync.Notify()
 	})
+	d.openGit(ctx, opts.Git)
 
 	// Before anything is scanned or synced: what a crash left between a
 	// rename and its index row must not be taken for a local edit.
@@ -295,6 +302,56 @@ func Open(ctx context.Context, opts Options) (_ *Daemon, outErr error) {
 		"migrations_applied", len(res.Applied))
 
 	return &d, nil
+}
+
+// openGit sets up git-aware sync. git is a runtime dependency of it, not
+// of the daemon: without the binary, repositories are left alone, apart
+// from the files file sync carries.
+func (d *Daemon) openGit(ctx context.Context, gitOpts gitsync.Options) {
+	gitOpts.DB = d.db
+	gitOpts.Index = d.index
+	gitOpts.Peers = d.peers
+	gitOpts.Logger = d.logger
+
+	// A checked-out branch moves only once the files of its new commit
+	// are in place.
+	if gitOpts.WaitWorktree == nil {
+		gitOpts.WaitWorktree = d.sync.WaitReceived
+	}
+
+	// A repository a peer changed belongs to an active project, like a
+	// file a peer changed.
+	onApplied := gitOpts.OnApplied
+	gitOpts.OnApplied = func(folderID, project string) {
+		actx := context.WithoutCancel(ctx)
+
+		folders, err := d.index.Folders(actx)
+
+		for _, f := range folders {
+			if f.FolderID == folderID {
+				err = d.activity.MarkActive(actx, f.ID, project, activity.ReasonPeer)
+			}
+		}
+
+		if err != nil {
+			d.logger.Warn("mark project active after a peer's git change",
+				"folder_id", folderID, "project", project, "err", err)
+		}
+
+		if onApplied != nil {
+			onApplied(folderID, project)
+		}
+	}
+
+	git, err := gitsync.New(gitOpts)
+	if err != nil {
+		d.logger.WarnContext(ctx, "git-aware sync is off", "err", err)
+
+		return
+	}
+
+	d.git = git
+	d.peers.HandleApproved(git.Handler())
 }
 
 // takeLock holds an exclusive flock on the state directory's lock file for
@@ -430,6 +487,11 @@ func (d *Daemon) Sync() *filesync.Engine {
 	return d.sync
 }
 
+// Git is the git-aware sync engine, or nil when git is not installed.
+func (d *Daemon) Git() *gitsync.Engine {
+	return d.git
+}
+
 // Config is the daemon's resolved configuration.
 func (d *Daemon) Config() config.Config {
 	return d.cfg
@@ -486,6 +548,21 @@ func (d *Daemon) Serve(ctx context.Context) error {
 		ruleErr <- d.ruleSync.Run(peerCtx)
 	}()
 
+	gitDone := make(chan struct{})
+
+	go func() {
+		defer close(gitDone)
+
+		if d.git == nil {
+			return
+		}
+
+		err := d.git.Run(peerCtx)
+		if err != nil {
+			d.logger.Error("git sync stopped", "err", err)
+		}
+	}()
+
 	var serveErr error
 
 	select {
@@ -521,6 +598,13 @@ func (d *Daemon) Serve(ctx context.Context) error {
 	err = <-ruleErr
 	if err != nil {
 		d.logger.Warn("rule sync did not stop cleanly", "err", err)
+	}
+
+	// Git's watch streams are requests on the peer listener too.
+	<-gitDone
+
+	if d.git != nil {
+		_ = d.git.Close()
 	}
 
 	err = <-peerErr
@@ -568,6 +652,10 @@ func (d *Daemon) Close() error {
 
 		if d.ruleSync != nil {
 			errs = append(errs, d.ruleSync.Close())
+		}
+
+		if d.git != nil {
+			errs = append(errs, d.git.Close())
 		}
 
 		if d.db != nil {

@@ -50,10 +50,11 @@ it.
   and are started in `Open` and stopped in `Close`. Each one shares the
   daemon's single `*sql.DB`, is exposed through an accessor
   (`Daemon.Index()`, `Scanner()`, `Peers()`, `Sync()`, `Rules()`,
-  `RuleSync()`) for tests and later subsystems, and takes its tuning
-  through one field on `daemon.Options` (`ScannerOptions`, `Peering`,
-  `Sync`, `RuleSync`, `LargeFileLimit`) rather than through new `Open`
-  arguments.
+  `RuleSync()`, `Git()`) for tests and later subsystems, and takes its
+  tuning through one field on `daemon.Options` (`ScannerOptions`,
+  `Peering`, `Sync`, `RuleSync`, `LargeFileLimit`, `Git`) rather than
+  through new `Open` arguments. `Git()` is nil when the git binary is
+  missing.
   `Close` stops subsystems before closing the database.
 - `internal/db`: the SQLite database and its migrations.
 - `internal/index`: the local index of parent folders, projects and their
@@ -76,6 +77,9 @@ it.
   version vectors, the sync stream, transfer, the apply pipeline, crash
   recovery, tombstones, conflicts, the trash and opting out. See
   [file-sync.md](file-sync.md).
+- `internal/gitsync`: replication of git repositories: objects as packs,
+  refs and stashes as merged values, the index rebuild, lock handling.
+  See [git-sync.md](git-sync.md).
 - `internal/treefs`: file operations relative to open directories that
   never follow a symlink, with `renameat2` and `syncfs`.
 - `internal/localapi`: local API service implementations and the client.
@@ -323,6 +327,47 @@ working on them:
   `rules.WithClock` makes the times that decide concurrent edits
   deterministic.
 
+## Git sync
+
+[git-sync.md](git-sync.md) describes what the engine does. For working on
+it:
+
+- **git is only ever run through `repo.command`**, which sets `GIT_DIR`
+  and `GIT_WORK_TREE`, drops inherited variables that would point git
+  elsewhere, and turns hooks, fsmonitor and auto-gc off. Never run git
+  with a repository's own hooks on a peer's behalf, and never let a psync
+  command start a gc: gc is each machine's own.
+- **Nothing from a peer reaches git unchecked.** Ref names and values
+  become lines on git's standard input; `validRefName`, `validRefValue`
+  and `isOID` are what stands between a peer and an injected command.
+  A repository path from a peer goes through `checkKey` and `resolve`,
+  and only repositories this machine's scan found are served.
+- **Writes take git's locks**: refs through `git update-ref`, the stash
+  through `lockFile`, which creates `<file>.lock` with `O_EXCL` as git
+  does. Never test for a lock and then write, and never remove a lock.
+- **The order of a round is the contract**: objects, then the working
+  tree (`Options.WaitWorktree`), then refs, then the index. A ref never
+  points at an object that is not installed, and the checked-out branch
+  never moves ahead of its files.
+- **The merge is pure**: `mergeRefs` and `mergeStash` take maps and a
+  `history` interface, and are tested against a fake commit graph in
+  `merge_test.go`, including that both machines reach the same result
+  whichever merges first. A change to the rules goes there first.
+- **Which paths are whose** is decided in two places that must agree:
+  `filesync.gitLocal` (what file sync leaves alone) and
+  `gitsync.refRelevant` (what makes git sync read a repository again).
+- The daemon joins git sync to file sync and to the activity manager:
+  `Options.WaitWorktree` is `filesync.Engine.WaitReceived`, and
+  `Options.OnApplied` marks the project active.
+- Tests run real git against repositories in temporary directories. The
+  harness in `internal/gitsync/harness_test.go` sets `GIT_CONFIG_GLOBAL`
+  and `GIT_CONFIG_NOSYSTEM` for the test process, so that neither the
+  tests' git commands nor the daemons' pick up the configuration of
+  whoever runs them (commit signing, hooks, templates). Any new test that
+  runs git must do the same. `storage` runs a test against loose and
+  against packed refs, and `sameRepo` waits for equal refs, stashes and a
+  clean `git status` on every peer, then runs `git fsck`.
+
 ## Protobuf and Connect
 
 - Sources live in `proto/`, one directory per package and version:
@@ -358,8 +403,9 @@ working on them:
 - The peer protocol range is `peering.ProtocolMin`..`ProtocolMax`. Raise
   `ProtocolMax` when a peer API change needs both sides to know about it,
   and `ProtocolMin` only when dropping support for an old version. Version
-  2 added `SyncService`; a subsystem that needs a version checks the
-  negotiated one before it dials (`filesync.MinProtocol`).
+  2 added `SyncService`, version 3 `GitService`; a subsystem that needs a
+  version checks the negotiated one before it dials
+  (`filesync.MinProtocol`, `gitsync.MinProtocol`).
 - A subsystem's peer service is mounted with
   `peering.Service.HandleApproved`, dials with `StreamClient` and
   `BaseURL`, and learns of a forgotten peer through `OnForget`. Approval is
@@ -403,9 +449,9 @@ Instances stop when the test ends, or with `Stop()`.
 - `daemontest.WithActivity` tunes the activity manager, and
   `daemontest.WithScanner` passes scanner options, applied after the
   test defaults.
-- `daemontest.WithSync` tunes file sync. Test daemons dial peers every
-  200 ms and poll the index every 100 ms, and their scanners are not
-  throttled.
+- `daemontest.WithSync` tunes file sync, `daemontest.WithGit` git sync.
+  Test daemons dial peers every 200 ms, poll the index every 100 ms and
+  retry a git round every 200 ms, and their scanners are not throttled.
 - `daemontest.WithRuleSync` tunes rule replication; test daemons dial
   every 200 ms. `daemontest.WithLargeFileLimit` lowers the large-file
   limit, so that tests need not write 100 MB files.

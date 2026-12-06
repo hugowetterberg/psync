@@ -16,9 +16,11 @@ import (
 //
 //   - 1: pairing and Hello.
 //   - 2: SyncService, the file sync stream.
+//   - 3: GitService, git-aware sync; file sync carries a repository's
+//     config, hooks and info, and deletes projects as a whole.
 const (
 	ProtocolMin uint32 = 1
-	ProtocolMax uint32 = 2
+	ProtocolMax uint32 = 3
 )
 
 // DefaultProtocols is the range this build speaks.

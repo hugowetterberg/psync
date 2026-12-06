@@ -4,6 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -541,6 +545,12 @@ func (s *session) announceProject(f index.Folder, p index.Project, maxSeq int64)
 		return err
 	}
 
+	// A project whose directory is gone was deleted as a whole. The
+	// receiver then moves its own to the trash in one piece, instead of
+	// file by file.
+	_, statErr := os.Lstat(filepath.Join(f.Path, p.Name))
+	gone := errors.Is(statErr, fs.ErrNotExist)
+
 	stalled := false
 
 	for {
@@ -578,6 +588,8 @@ func (s *session) announceProject(f index.Folder, p index.Project, maxSeq int64)
 			FolderId: f.FolderID,
 			Project:  p.Name,
 			UpToSeq:  uint64(upTo),
+
+			ProjectGone: gone,
 		}
 
 		// Loaded after the entries: an approval committed in between
@@ -589,7 +601,7 @@ func (s *session) announceProject(f index.Folder, p index.Project, maxSeq int64)
 		}
 
 		for _, en := range entries {
-			if hasGitComponent(en.Path) {
+			if gitLocal(en.Path, en.Kind) {
 				continue
 			}
 
@@ -601,6 +613,13 @@ func (s *session) announceProject(f index.Folder, p index.Project, maxSeq int64)
 
 			u.Entries = append(u.Entries, entryToProto(en))
 		}
+
+		lead, err := s.deletedGitDirs(p.ID, entries, last)
+		if err != nil {
+			return err
+		}
+
+		u.Entries = append(lead, u.Entries...)
 
 		err = s.waitWindow(p.ID, upTo)
 		if err != nil {
@@ -624,6 +643,53 @@ func (s *session) announceProject(f index.Folder, p index.Project, maxSeq int64)
 	s.sent[p.ID] = after
 
 	return nil
+}
+
+// deletedGitDirs returns the tombstones of the .git directories that
+// deleted entries of a batch lay in, when those tombstones have a
+// sequence number beyond the batch and would only follow in a later one.
+// Sent ahead, in the same update as the first of its files, the
+// tombstone lets the receiver move the repository to the trash whole,
+// before the files in it that are synced are deleted one by one. It is
+// sent again in its turn, which changes nothing.
+func (s *session) deletedGitDirs(project int64, entries []Entry, last int64) ([]*peerv1.Entry, error) {
+	var (
+		out  []*peerv1.Entry
+		seen map[string]bool
+	)
+
+	for _, en := range entries {
+		if !en.Deleted || gitLocal(en.Path, en.Kind) {
+			continue
+		}
+
+		i := strings.Index("/"+en.Path+"/", "/.git/")
+		if i < 0 || isGitDir(en.Path) {
+			continue
+		}
+
+		dir := en.Path[:i+len(".git")]
+		if seen[dir] {
+			continue
+		}
+
+		if seen == nil {
+			seen = make(map[string]bool)
+		}
+
+		seen[dir] = true
+
+		git, stamped, err := s.e.st.localEntry(s.ctx, project, dir)
+		if err != nil {
+			return nil, err
+		}
+
+		if git != nil && stamped && git.Deleted && git.Kind == index.Dir && git.Seq > last {
+			out = append(out, entryToProto(*git))
+		}
+	}
+
+	return out, nil
 }
 
 // waitWindow blocks while the peer has too many unacknowledged updates,
@@ -832,6 +898,8 @@ func (s *session) onIndexUpdate(u *peerv1.IndexUpdate) error {
 		peer:    s.peer,
 		indexID: s.remoteIndexID,
 		upTo:    int64(u.GetUpToSeq()),
+
+		projectGone: u.GetProjectGone(),
 	}
 
 	if !out {

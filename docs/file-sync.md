@@ -50,8 +50,10 @@ The stream is symmetric: both sides send the same messages.
 - `IndexUpdate` announces up to 1000 entries of one project, in sequence
   order. A live file over the large-file limit that no approval matches
   is left out; an approval gives it a new sequence number, which sends it
-  (see [large files](rules.md#large-files)). At most four may be unacknowledged, so a receiver never queues a
-  whole index.
+  (see [large files](rules.md#large-files)). At most four may be
+  unacknowledged, so a receiver never queues a whole index. It also says
+  when the sender's project directory is gone (see
+  [Deleting a project](#deleting-a-project)).
 - `GetFiles` asks for whole files, `GetChunkList` and `GetRanges` for the
   chunks of a large one; `FileBatch` carries the pieces, many small files
   to a message.
@@ -130,8 +132,9 @@ whether it points out of the tree or not.
 
 ### Classifying an entry
 
-- Not for file sync: a path with a `.git` component, a path `pathsafe`
-  refuses, a path the local rules ignore. Skipped.
+- Not for file sync: the part of a repository that is not synced as
+  files (see [Repositories](#repositories)), a path `pathsafe` refuses, a
+  path the local rules ignore. Skipped.
 - The remote version is equal to or older than the local one: skipped.
 - Newer, same content: the local entry takes the version; nothing on
   disk changes.
@@ -171,6 +174,44 @@ synced. For every intent row it looks at the path:
 A displaced file whose trash or conflict record was lost with the crash is
 found again by its name, which is the intent's temporary name without the
 suffix. Temporary directories are emptied, `partial-*` files excepted.
+
+### Repositories
+
+A `.git` directory is mostly [git sync](git-sync.md)'s. File sync carries
+what is plain configuration, and the directory itself:
+
+- `.git/config`, `.git/description`, and everything under `.git/hooks`
+  and `.git/info` are synced like any other file. Lock files (`*.lock`)
+  are not.
+- The `.git` directory is an entry, so that it is created where a
+  repository appears and deleted where one is deleted. A `.git` *file*
+  (a linked worktree, a submodule) is not synced.
+- Everything else in it is neither announced nor served nor applied:
+  objects, refs, `HEAD`, the index, reflogs, and the state of an
+  operation in progress.
+
+When a peer deletes a `.git` directory, the local one moves to the trash
+with one rename (reason `deleted-git`), whatever is in it: nothing in it
+is replicated as files, so there is nothing the peer could be said not to
+have seen. The tombstones of its config and hooks then find nothing left.
+A sender whose update holds such tombstones puts the directory's own
+tombstone at the front of that update, so that the repository goes whole
+even when the two would fall into different updates.
+
+### Deleting a project
+
+A project that is deleted as a whole on one machine (its directory is
+gone) is announced with `project_gone` on its `IndexUpdate`s. The
+receiver moves its own project directory to the trash with one rename
+(reason `project-deleted`, ignored content and repository included)
+before it applies the update, provided nothing in it is news to the
+sender: every tracked entry has been acknowledged by the sender, and
+nothing on disk is both untracked and not ignored. Otherwise the project
+stays, the sender's deletions are applied file by file as usual, and what
+the sender had not seen travels back to it.
+
+The project's rows stay in the index on both machines, as tombstones
+until they are released.
 
 ## Tombstones
 
@@ -214,7 +255,8 @@ the trash), or write the loser next to the file as
 
 `<parent>/.psync/trash/<id>` holds what a peer's change displaced:
 overwritten files, deleted files, directories deleted with their ignored
-content, a project this machine opted out of, and what recovery found.
+content, a repository or a whole project a peer deleted, a project this
+machine opted out of, and what recovery found.
 Each has a row in `trash`. `Engine.Trash` lists them, `RestoreTrash` moves
 one back where it was (failing if something is there), and the engine
 purges items older than 30 days once an hour, along with files in the
@@ -233,9 +275,9 @@ elsewhere in the meantime come back.
 
 ## What is not there yet
 
-- `.git` is left alone entirely; git-aware sync is a separate piece of
-  work. So is deleting a whole project as a unit: a project whose files
-  were all deleted leaves an empty directory on the peers.
+- A project whose files were all deleted while its directory stayed
+  leaves an empty directory on the peers, as it does on the machine that
+  emptied it. So does a deleted project that never had an entry.
 - Until a rule change has reached a machine, the two can disagree about
   what is ignored. An entry a machine ignores is acknowledged without
   being stored.

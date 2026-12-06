@@ -72,6 +72,8 @@ type batch struct {
 	// ackSnapshot is how far the peer had applied this machine's index
 	// of the project when it sent the batch: what it has seen.
 	ackSnapshot int64
+	// projectGone: the peer's project directory no longer exists.
+	projectGone bool
 }
 
 // fetchItem is a file whose content has to come from the peer.
@@ -126,6 +128,10 @@ type action struct {
 	// children are the tracked entries below a directory that is about
 	// to be removed.
 	children map[string]Entry
+	// unit: a .git directory the peer deleted. It goes to the trash in
+	// one piece, whatever is in it: its content is not replicated as
+	// files, so there is nothing in it the peer could have seen.
+	unit bool
 
 	tmpName   string
 	hasIntent bool
@@ -330,6 +336,8 @@ type applier struct {
 	intents   map[string]*intent
 	// renamed: something in the tree changed.
 	renamed bool
+	// unitTrashed: the whole project went to the trash.
+	unitTrashed bool
 }
 
 // applyBatch brings a project up to a peer's index for the entries in b.
@@ -394,6 +402,13 @@ func (e *Engine) applyBatch(
 	err = e.stampProject(ctx, b.ref.Project.ID)
 	if err != nil {
 		return err
+	}
+
+	if b.projectGone {
+		err = ap.trashGoneProject(ctx)
+		if err != nil {
+			return err
+		}
 	}
 
 	err = ap.classify(ctx)
@@ -489,6 +504,110 @@ func (e *Engine) applyBatch(
 	return nil
 }
 
+// trashGoneProject moves the local project directory to the trash with
+// one rename, when the peer deleted the whole project and nothing in the
+// local one is news to it: every tracked entry has been acknowledged by
+// the peer, and nothing on disk is both untracked and not ignored. The
+// batch's tombstones then find nothing left to delete. If the project
+// holds anything the peer has not seen, it stays, and the tombstones are
+// applied one by one as usual.
+func (ap *applier) trashGoneProject(ctx context.Context) error {
+	ref := ap.b.ref
+	name := ref.Project.Name
+
+	st, err := ap.dirs.parent.Lstat(name)
+	if err != nil || !st.IsDir() {
+		return nil //nolint:nilerr // nothing there to move
+	}
+
+	intents, err := ap.e.st.projectIntents(ctx, ref.Project.ID)
+	if err != nil {
+		return err
+	}
+
+	if len(intents) > 0 {
+		return nil
+	}
+
+	live, unstamped, err := ap.e.st.liveEntries(ctx, ref.Project.ID)
+	if err != nil {
+		return err
+	}
+
+	for p, en := range live {
+		// What is inside a repository is not replicated as files; the
+		// repository goes with the project, as it does when only the
+		// .git directory is deleted.
+		if gitLocal(p, en.Kind) {
+			continue
+		}
+
+		if unstamped[p] || en.Seq > ap.b.ackSnapshot {
+			return nil
+		}
+	}
+
+	proj, err := ap.dirs.parent.OpenDir(name, false)
+	if err != nil {
+		return nil //nolint:nilerr // gone meanwhile
+	}
+
+	unknown, err := ap.unknownContent(proj, "", live)
+	_ = proj.Close()
+
+	if err != nil {
+		return err
+	}
+
+	if unknown {
+		ap.e.rescan(ctx, ref, "")
+
+		return nil
+	}
+
+	item := TrashItem{
+		ID: newID(), folder: ref.Folder.ID, Project: name, Kind: index.Dir,
+		Reason: "project-deleted", Peer: ap.b.peer, Trashed: time.Now(),
+	}
+
+	// The record first: an item in the trash directory that no row
+	// accounts for is purged.
+	err = ap.e.st.inTx(ctx, func(tx *sql.Tx) error {
+		return putTrash(ctx, tx, item)
+	})
+	if err != nil {
+		return err
+	}
+
+	done := func() {}
+	if ap.e.opts.ExpectWrite != nil {
+		done = ap.e.opts.ExpectWrite(filepath.Join(ref.Folder.Path, name))
+	}
+
+	err = treefs.Rename(ap.dirs.parent, name, ap.dirs.trash, item.ID)
+
+	done()
+
+	if err != nil {
+		_ = ap.e.st.deleteTrash(ctx, item.ID)
+
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+
+		return err //nolint:wrapcheck // a link error already
+	}
+
+	ap.renamed = true
+	ap.unitTrashed = true
+
+	ap.e.log.Info("moved a project a peer deleted to the trash",
+		"folder_id", ref.Folder.FolderID, "project", name, "peer", ap.b.peer,
+		"trash_id", item.ID)
+
+	return nil
+}
+
 // classify decides, for every entry of the batch, what it means for the
 // local tree.
 func (ap *applier) classify(ctx context.Context) error {
@@ -529,7 +648,7 @@ func (ap *applier) classifyOne(ctx context.Context, r Entry) (*action, error) {
 	project := ap.b.ref.Project.ID
 	st := ap.e.st
 
-	if hasGitComponent(r.Path) || pathsafe.CheckPath(r.Path) != nil ||
+	if gitLocal(r.Path, r.Kind) || pathsafe.CheckPath(r.Path) != nil ||
 		ap.rules.Ignored(r.Path, r.Kind == index.Dir) {
 		return a, nil
 	}
@@ -636,6 +755,12 @@ func (ap *applier) classifyOne(ctx context.Context, r Entry) (*action, error) {
 	// only go if nothing in it is news to the peer.
 	if !local.Deleted && local.Kind == index.Dir &&
 		(r.Deleted || r.Kind != index.Dir) {
+		if r.Deleted && isGitDir(r.Path) {
+			a.unit = true
+
+			return a, nil
+		}
+
 		children, allStamped, err := st.liveChildren(ctx, project, r.Path)
 		if err != nil {
 			return nil, err
@@ -886,6 +1011,15 @@ func (ap *applier) applyAll(ctx context.Context) error {
 
 	slices.SortStableFunc(order, func(x, y *action) int {
 		switch {
+		case x.unit != y.unit:
+			// A repository that goes to the trash goes first, and
+			// whole: the files of it that are synced go with it,
+			// rather than one by one before it.
+			if x.unit {
+				return -1
+			}
+
+			return 1
 		case x.remote.Deleted && !y.remote.Deleted:
 			return -1
 		case !x.remote.Deleted && y.remote.Deleted:
@@ -1249,7 +1383,7 @@ func (ap *applier) unknownContent(dir *treefs.Dir, rel string, tracked map[strin
 	}
 
 	for _, name := range names {
-		p := rel + "/" + name
+		p := path.Join(rel, name)
 
 		st, err := dir.Lstat(name)
 		if errors.Is(err, fs.ErrNotExist) {
@@ -1420,7 +1554,12 @@ func (ap *applier) applyDelete(a *action) error {
 		Reason: "deleted", Peer: ap.b.peer, Trashed: time.Now(),
 	}
 
-	if d.kind == index.Dir {
+	if d.kind == index.Dir && a.unit {
+		// A repository: the scanner finds what was in it gone.
+		item.Reason = "deleted-git"
+		item.Size = 0
+		a.rescan = true
+	} else if d.kind == index.Dir {
 		keep, err := ap.directoryInTheWay(a, parent, base)
 		if err != nil || keep {
 			return err
@@ -1673,7 +1812,10 @@ func (ap *applier) after(ctx context.Context) {
 	)
 
 	for _, a := range ap.acts {
-		if a.rescan {
+		switch {
+		case a.rescan && a.unit:
+			rescan = append(rescan, a.remote.Path)
+		case a.rescan:
 			rescan = append(rescan, path.Dir(a.remote.Path))
 		}
 
@@ -1688,6 +1830,12 @@ func (ap *applier) after(ctx context.Context) {
 		if ap.e.opts.OnApplied != nil && ap.renamed {
 			ap.e.opts.OnApplied(ap.b.ref.Folder, ap.b.ref.Project.Name)
 		}
+	}
+
+	if ap.unitTrashed {
+		// Entries the peer never had tombstones for went with the
+		// project; the scanner finds them gone.
+		rescan = append(rescan, ".")
 	}
 
 	slices.Sort(rescan)

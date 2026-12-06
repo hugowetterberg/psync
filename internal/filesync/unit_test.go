@@ -377,3 +377,54 @@ func TestEntryFromProtoRejectsMalformed(t *testing.T) {
 		t.Errorf("tombstone = %+v, %v", e, err)
 	}
 }
+
+func TestGitLocal(t *testing.T) {
+	cases := []struct {
+		path  string
+		kind  index.Kind
+		local bool
+	}{
+		{"src/main.go", index.File, false},
+		{"gitignore", index.File, false},
+		{".gitignore", index.File, false},
+		// The directory itself is an entry: it comes and goes with the
+		// repository. A .git file points outside the tree.
+		{".git", index.Dir, false},
+		{"sub/.git", index.Dir, false},
+		{".git", index.File, true},
+		{".git", index.Symlink, true},
+		// Synced as files.
+		{".git/config", index.File, false},
+		{".git/description", index.File, false},
+		{".git/hooks", index.Dir, false},
+		{".git/hooks/pre-commit", index.File, false},
+		{".git/info", index.Dir, false},
+		{".git/info/exclude", index.File, false},
+		{"sub/dir/.git/hooks/pre-push", index.File, false},
+		// Git sync's, or local to the machine.
+		{".git/HEAD", index.File, true},
+		{".git/index", index.File, true},
+		{".git/packed-refs", index.File, true},
+		{".git/refs", index.Dir, true},
+		{".git/refs/heads/main", index.File, true},
+		{".git/objects/ab/cdef", index.File, true},
+		{".git/objects/pack/pack-1.pack", index.File, true},
+		{".git/logs/HEAD", index.File, true},
+		{".git/logs/refs/stash", index.File, true},
+		{".git/ORIG_HEAD", index.File, true},
+		{".git/COMMIT_EDITMSG", index.File, true},
+		{".git/modules/sub/config", index.File, true},
+		{".git/worktrees/x/HEAD", index.File, true},
+		{".git/config.lock", index.File, true},
+		{".git/hooks/pre-commit.lock", index.File, true},
+		{".git/config", index.Dir, true},
+		{".git/config/x", index.File, true},
+		{".git/hooks/.git/config", index.File, true},
+	}
+
+	for _, c := range cases {
+		if got := gitLocal(c.path, c.kind); got != c.local {
+			t.Errorf("gitLocal(%q, %s) = %v, want %v", c.path, c.kind, got, c.local)
+		}
+	}
+}

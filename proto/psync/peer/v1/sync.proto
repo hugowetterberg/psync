@@ -102,6 +102,11 @@ message IndexUpdate {
   // Every entry of the project up to this sequence number has been sent.
   // The receiver acknowledges it with Progress.
   uint64 up_to_seq = 4;
+  // The sender's project directory no longer exists: the project was
+  // deleted as a whole, not emptied. A receiver that has nothing in the
+  // project the sender has not seen moves its own to the trash in one
+  // piece.
+  bool project_gone = 5;
 }
 
 // FileRef names a file's content: the path it is read from and the hash it

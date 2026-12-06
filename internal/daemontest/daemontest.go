@@ -18,6 +18,7 @@ import (
 	"github.com/hugowetterberg/psync/internal/daemon"
 	"github.com/hugowetterberg/psync/internal/filesync"
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
+	"github.com/hugowetterberg/psync/internal/gitsync"
 	"github.com/hugowetterberg/psync/internal/localapi"
 	"github.com/hugowetterberg/psync/internal/peering"
 	"github.com/hugowetterberg/psync/internal/rulesync"
@@ -50,6 +51,7 @@ type setup struct {
 	sync       filesync.Options
 	ruleSync   rulesync.Options
 	largeFile  int64
+	git        gitsync.Options
 }
 
 // WithConfig sets locations explicitly. Fields left empty get fresh
@@ -98,6 +100,12 @@ func WithRuleSync(opts rulesync.Options) Option {
 // so that tests need not write 100 MB files.
 func WithLargeFileLimit(n int64) Option {
 	return func(s *setup) { s.largeFile = n }
+}
+
+// WithGit tunes git-aware sync (see daemon.Options.Git). Intervals left
+// at zero get short test values.
+func WithGit(opts gitsync.Options) Option {
+	return func(s *setup) { s.git = opts }
 }
 
 // WithLogLevel sets the level of the test log output. Defaults to debug.
@@ -190,6 +198,19 @@ func Open(t testing.TB, name string, opts ...Option) (*daemon.Daemon, config.Con
 		ruleOpts.DialInterval = 200 * time.Millisecond
 	}
 
+	gitOpts := s.git
+	if gitOpts.DialInterval == 0 {
+		gitOpts.DialInterval = 200 * time.Millisecond
+	}
+
+	if gitOpts.PollInterval == 0 {
+		gitOpts.PollInterval = 100 * time.Millisecond
+	}
+
+	if gitOpts.RetryInterval == 0 {
+		gitOpts.RetryInterval = 200 * time.Millisecond
+	}
+
 	d, err := daemon.Open(t.Context(), daemon.Options{
 		Config:         cfg,
 		Logger:         Logger(t, name, s.level),
@@ -199,6 +220,7 @@ func Open(t testing.TB, name string, opts ...Option) (*daemon.Daemon, config.Con
 		Sync:           syncOpts,
 		RuleSync:       ruleOpts,
 		LargeFileLimit: s.largeFile,
+		Git:            gitOpts,
 		// Tests are not throttled; WithScanner options apply on top.
 		ScannerOptions: append([]scanner.Option{
 			scanner.WithByteRate(0), scanner.WithFileRate(0), scanner.WithIdleIO(false),

@@ -717,7 +717,12 @@ type IndexUpdate struct {
 	Entries  []*Entry               `protobuf:"bytes,3,rep,name=entries,proto3" json:"entries,omitempty"`
 	// Every entry of the project up to this sequence number has been sent.
 	// The receiver acknowledges it with Progress.
-	UpToSeq       uint64 `protobuf:"varint,4,opt,name=up_to_seq,json=upToSeq,proto3" json:"up_to_seq,omitempty"`
+	UpToSeq uint64 `protobuf:"varint,4,opt,name=up_to_seq,json=upToSeq,proto3" json:"up_to_seq,omitempty"`
+	// The sender's project directory no longer exists: the project was
+	// deleted as a whole, not emptied. A receiver that has nothing in the
+	// project the sender has not seen moves its own to the trash in one
+	// piece.
+	ProjectGone   bool `protobuf:"varint,5,opt,name=project_gone,json=projectGone,proto3" json:"project_gone,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -778,6 +783,13 @@ func (x *IndexUpdate) GetUpToSeq() uint64 {
 		return x.UpToSeq
 	}
 	return 0
+}
+
+func (x *IndexUpdate) GetProjectGone() bool {
+	if x != nil {
+		return x.ProjectGone
+	}
+	return false
 }
 
 // FileRef names a file's content: the path it is read from and the hash it
@@ -1496,12 +1508,13 @@ const file_psync_peer_v1_sync_proto_rawDesc = "" +
 	"\x03seq\x18\v \x01(\x04R\x03seq\x1a:\n" +
 	"\fVersionEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x04R\x05value:\x028\x01\"\x90\x01\n" +
+	"\x05value\x18\x02 \x01(\x04R\x05value:\x028\x01\"\xb3\x01\n" +
 	"\vIndexUpdate\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12\x18\n" +
 	"\aproject\x18\x02 \x01(\tR\aproject\x12.\n" +
 	"\aentries\x18\x03 \x03(\v2\x14.psync.peer.v1.EntryR\aentries\x12\x1a\n" +
-	"\tup_to_seq\x18\x04 \x01(\x04R\aupToSeq\"1\n" +
+	"\tup_to_seq\x18\x04 \x01(\x04R\aupToSeq\x12!\n" +
+	"\fproject_gone\x18\x05 \x01(\bR\vprojectGone\"1\n" +
 	"\aFileRef\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04hash\x18\x02 \x01(\fR\x04hash\"\x8e\x01\n" +
