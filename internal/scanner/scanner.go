@@ -571,7 +571,9 @@ func isExec(mode fs.FileMode) bool {
 // holds more than the threshold of them.
 var dataExtensions = []string{".json", ".xml", ".yaml", ".yml", ".csv"}
 
-func isDataFile(name string) bool {
+// IsDataFile reports whether a file name counts towards the data-file
+// threshold that demotes a directory.
+func IsDataFile(name string) bool {
 	return slices.Contains(dataExtensions, strings.ToLower(path.Ext(name)))
 }
 
@@ -680,7 +682,7 @@ func (w *walker) visitDir(rel string, demoted bool) error {
 			continue
 		}
 
-		if de.Type().IsRegular() && isDataFile(de.Name()) {
+		if de.Type().IsRegular() && IsDataFile(de.Name()) {
 			dataFiles++
 		}
 

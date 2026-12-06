@@ -137,6 +137,30 @@ highest version both speak. When the ranges don't overlap, pairing still
 works but nothing else will, and `psync peer list` shows the peer as
 needing an upgrade, saying which side is behind.
 
+## Watching and activity states
+
+Each project in a parent folder is active, inactive or dormant. Active
+projects are watched with inotify, one watch per directory; resting ones
+(inactive and dormant) keep two watches, on the project root and its
+`.git`, and are otherwise scanned on a schedule. State changes are logged
+as `project active` (with a `REASON` field) and `project resting`:
+
+```
+journalctl --user -u psync PROJECT=<name>
+```
+
+inotify watches are limited per user by `fs.inotify.max_user_watches`,
+and shared with editors and every other program. psync uses at most half
+of the limit. When a project needs more, or the kernel refuses a watch
+with `ENOSPC`, the rest of that project is polled every 5 minutes instead,
+and `watch limit reached` is logged. Raising the limit helps:
+
+```
+sudo sysctl fs.inotify.max_user_watches=524288
+```
+
+(and the same line in `/etc/sysctl.d/` to keep it).
+
 ## Upgrades and the database schema
 
 The daemon migrates its database when it starts. Before it changes an

@@ -32,6 +32,10 @@ directories:
   it, creates its database, logs natively to the journal, and is refused,
   without a restart loop, on a newer schema. It removes the unit afterwards.
 
+`go test ./internal/watch` provokes a real inotify queue overflow by
+creating some 20,000 empty files in a temporary directory; `-short` skips
+it.
+
 ## Layout
 
 - `cmd/psync`: `main` only; it calls `internal/cli`.
@@ -57,6 +61,12 @@ directories:
 - `internal/rules`: the gitignore-syntax rule engine for ignore and
   demotion rules, the built-in defaults layer and the three database tiers.
 - `internal/scanner`: the cheap scan, which keeps the index up to date.
+- `internal/watch`: the watcher interface and its fsnotify backend.
+  `internal/watch/watchtest` wraps a real watcher to provoke the watch
+  limit, dropped events and overflow in tests.
+- `internal/activity`: the active, inactive and dormant states, watching
+  active projects, sentinels on resting ones, scheduled scans, polling of
+  demoted directories and echo suppression.
 - `internal/localapi`: local API service implementations and the client.
 - `internal/logging`: slog setup and the journald handler.
 - `internal/systemd`: the user unit and `sd_notify`.
@@ -181,6 +191,40 @@ Test upgrades with `db.OpenOptions.Migrations` or
   `scanner.WithFileRate(0)`; `daemon.Options.ScannerOptions` passes them
   to a daemon.
 
+## Activity and watching
+
+- `activity.Manager` (`Daemon.Activity()`) owns the watcher and decides
+  when projects are scanned; nothing else adds watches. It is tuned
+  through `daemon.Options.Activity` (`daemontest.WithActivity`): every
+  timeout and interval of the state machine, the event settle time, the
+  watch budget and the data-file threshold are fields there.
+- Activity state lives in `project_activity`, written on every state
+  change and at most once a minute for an active project's last activity.
+  Demotions and watches are not stored; they are worked out again when a
+  project becomes active.
+- The first complete scan of a project indexes everything as new, and is
+  not activity. Projects the manager has not seen before start inactive,
+  with their first scan spread over the first `FastInterval`.
+- Code that changes anything other than the index in response to
+  something outside the tree must tell the manager:
+  - before writing into a tree, call `ExpectWrite(path)`, and the
+    function it returns once the file is in place (after the rename).
+    `RecordWrite(path)` alone records a write, or a removal, that is
+    already complete, where no event can race it. Without this, psync's
+    own writes look like the user's;
+  - a change received from a peer, or an agent asking for a project, is
+    `MarkActive(folder, project, reason)`. That is also how a project
+    directory psync itself created gets registered, since its creation is
+    suppressed as an echo;
+  - after registering a parent folder, `SyncFolders` starts watching it
+    right away instead of on the next tick.
+- Tests drive the state machine with a fake clock (`Options.Now`), zero
+  `Jitter`, a long `TickInterval`, and explicit `Evaluate` calls.
+  `Options.OnScan` reports every scan the manager runs, which is how
+  tests wait for one. Events are handled in order, so a test that needs
+  to know an event was ignored makes a later, visible change and waits
+  for that.
+
 ## Protobuf and Connect
 
 - Sources live in `proto/`, one directory per package and version:
@@ -248,6 +292,8 @@ Instances stop when the test ends, or with `Stop()`.
 - CLI commands that need a terminal take it from the command's `Reader`;
   tests run them with `cli.MainWithInput`, and confirm prompts on a
   pseudo-terminal (`openPTY` in `internal/cli/peer_test.go`).
+- `daemontest.WithActivity` tunes the activity manager, and
+  `daemontest.WithScanner` passes scanner options (rate limits off).
 - Extend `daemontest` with options as subsystems arrive (listener addresses,
   parent folders, pairing two instances), rather than repeating setup in
   each test.

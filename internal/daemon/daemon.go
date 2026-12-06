@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/hugowetterberg/psync/internal/activity"
 	"github.com/hugowetterberg/psync/internal/config"
 	"github.com/hugowetterberg/psync/internal/db"
 	"github.com/hugowetterberg/psync/internal/gen/psync/local/v1/localv1connect"
@@ -51,6 +52,10 @@ type Options struct {
 	// and ListenAddr are filled in by Open, the last from
 	// Config.PeerAddr.
 	Peering peering.Options
+	// Activity tunes the activity states and the watcher: the state
+	// timeouts, scan intervals and watch budget. Logger is filled in by
+	// Open.
+	Activity activity.Options
 }
 
 // Daemon is an opened psync daemon, ready to serve.
@@ -69,6 +74,8 @@ type Daemon struct {
 	index   *index.Index
 	rules   *rules.Store
 	scanner *scanner.Scanner
+
+	activity *activity.Manager
 
 	closeOnce sync.Once
 	closeErr  error
@@ -132,6 +139,14 @@ func Open(ctx context.Context, opts Options) (_ *Daemon, outErr error) {
 	d.rules = rules.NewStore(conn)
 	d.scanner = scanner.New(d.index, d.rules,
 		append([]scanner.Option{scanner.WithLogger(logger)}, opts.ScannerOptions...)...)
+
+	actOpts := opts.Activity
+	actOpts.Logger = logger
+
+	d.activity, err = activity.New(conn, d.index, d.scanner, d.rules, actOpts)
+	if err != nil {
+		return nil, fmt.Errorf("start activity manager: %w", err)
+	}
 
 	d.identity, err = identity.LoadOrCreate(cfg.StateDir)
 	if err != nil {
@@ -296,6 +311,12 @@ func (d *Daemon) Scanner() *scanner.Scanner {
 	return d.scanner
 }
 
+// Activity tracks which projects are active, inactive or dormant, and
+// watches or schedules scans of them accordingly.
+func (d *Daemon) Activity() *activity.Manager {
+	return d.activity
+}
+
 // Config is the daemon's resolved configuration.
 func (d *Daemon) Config() config.Config {
 	return d.cfg
@@ -329,6 +350,17 @@ func (d *Daemon) Serve(ctx context.Context) error {
 		peerErr <- d.peers.Serve(peerCtx)
 	}()
 
+	activityDone := make(chan struct{})
+
+	go func() {
+		defer close(activityDone)
+
+		err := d.activity.Run(peerCtx)
+		if err != nil {
+			d.logger.Error("activity manager stopped", "err", err)
+		}
+	}()
+
 	var serveErr error
 
 	select {
@@ -354,6 +386,8 @@ func (d *Daemon) Serve(ctx context.Context) error {
 	if err != nil {
 		d.logger.Warn("peer listener did not shut down cleanly", "err", err)
 	}
+
+	<-activityDone
 
 	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 		_ = d.Close()
@@ -381,6 +415,10 @@ func (d *Daemon) Close() error {
 
 		if d.peers != nil {
 			errs = append(errs, d.peers.Close())
+		}
+
+		if d.activity != nil {
+			errs = append(errs, d.activity.Close())
 		}
 
 		if d.db != nil {
