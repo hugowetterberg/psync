@@ -1,0 +1,198 @@
+syntax = "proto3";
+
+package psync.peer.v1;
+
+// SyncService replicates working-tree files between approved peers. It needs
+// peer protocol version 2.
+service SyncService {
+  // Sync is one long-lived stream per pair of peers, and it is symmetric:
+  // both sides send the same messages. Each side starts with a SyncHello,
+  // then announces its index with IndexUpdate messages, asks for the content
+  // it is missing, and reports how far it has applied the other's index.
+  rpc Sync(stream SyncRequest) returns (stream SyncResponse);
+}
+
+// SyncRequest is a message from the side that opened the stream.
+message SyncRequest {
+  SyncMessage message = 1;
+}
+
+// SyncResponse is a message from the side that accepted the stream.
+message SyncResponse {
+  SyncMessage message = 1;
+}
+
+message SyncMessage {
+  oneof message {
+    SyncHello hello = 1;
+    IndexUpdate index_update = 2;
+    GetFiles get_files = 3;
+    FileBatch file_batch = 4;
+    GetChunkList get_chunk_list = 5;
+    ChunkList chunks = 6;
+    GetRanges get_ranges = 7;
+    Progress progress = 8;
+  }
+}
+
+// SyncHello opens the stream in each direction.
+message SyncHello {
+  // Identifies the sender's index. It changes when the sender's state
+  // database is lost, which restarts its sequence numbers.
+  string index_id = 1;
+  repeated FolderState folders = 2;
+}
+
+// FolderState is a parent folder the sender has, by its shared ID.
+message FolderState {
+  string folder_id = 1;
+  repeated ProjectState projects = 2;
+}
+
+// ProjectState says where the sender is with the receiver's index of one
+// project. A project the sender has never seen is simply left out, and is
+// sent from the start.
+message ProjectState {
+  string name = 1;
+  // The sender opted out of the project: send it nothing, and do not wait
+  // for it to acknowledge anything.
+  bool opted_out = 2;
+  // The receiver's index the sender last synced from, and the last
+  // sequence number of it the sender made durable. The receiver resumes
+  // after it when the index ID is still its own.
+  string resume_index_id = 3;
+  uint64 resume_seq = 4;
+}
+
+enum EntryKind {
+  ENTRY_KIND_UNSPECIFIED = 0;
+  ENTRY_KIND_FILE = 1;
+  ENTRY_KIND_DIR = 2;
+  ENTRY_KIND_SYMLINK = 3;
+}
+
+// Entry is one path of a project as the sender has it.
+message Entry {
+  // Slash-separated, relative to the project root.
+  string path = 1;
+  EntryKind kind = 2;
+  // A tombstone: the path was deleted.
+  bool deleted = 3;
+  // BLAKE3 hash of a file's content.
+  bytes hash = 4;
+  // Target of a symlink.
+  string target = 5;
+  bool exec = 6;
+  int64 size = 7;
+  // Modification time in Unix nanoseconds, replicated with full precision.
+  int64 mtime_ns = 8;
+  // Version vector: peer ID to counter.
+  map<string, uint64> version = 9;
+  // The peer that made this version, which breaks equal mtimes.
+  string modified_by = 10;
+  // The sender's sequence number of the entry.
+  uint64 seq = 11;
+}
+
+// IndexUpdate announces entries of one project, in sequence order.
+message IndexUpdate {
+  string folder_id = 1;
+  string project = 2;
+  repeated Entry entries = 3;
+  // Every entry of the project up to this sequence number has been sent.
+  // The receiver acknowledges it with Progress.
+  uint64 up_to_seq = 4;
+}
+
+// FileRef names a file's content: the path it is read from and the hash it
+// must have.
+message FileRef {
+  string path = 1;
+  bytes hash = 2;
+}
+
+// GetFiles asks for whole files, answered by FileBatch messages.
+message GetFiles {
+  uint64 request_id = 1;
+  string folder_id = 2;
+  string project = 3;
+  repeated FileRef files = 4;
+}
+
+enum FileStatus {
+  FILE_STATUS_UNSPECIFIED = 0;
+  FILE_STATUS_OK = 1;
+  // The file is gone or no longer has the requested content. A newer
+  // index entry for it follows.
+  FILE_STATUS_UNAVAILABLE = 2;
+}
+
+// FileData is a piece of a requested file.
+message FileData {
+  // Index of the file in GetFiles.files, or of the range in
+  // GetRanges.ranges.
+  uint32 index = 1;
+  FileStatus status = 2;
+  // Offset of data within the file or range.
+  int64 offset = 3;
+  bytes data = 4;
+  // The last piece of this file or range.
+  bool last = 5;
+}
+
+// FileBatch carries pieces of requested files, many small files to a
+// message.
+message FileBatch {
+  uint64 request_id = 1;
+  repeated FileData files = 2;
+  // The request has been answered completely.
+  bool done = 3;
+}
+
+// GetChunkList asks for the content-defined chunks of a large file.
+message GetChunkList {
+  uint64 request_id = 1;
+  string folder_id = 2;
+  string project = 3;
+  FileRef file = 4;
+}
+
+message Chunk {
+  int64 offset = 1;
+  int64 length = 2;
+  bytes hash = 3;
+}
+
+// ChunkList answers GetChunkList, in as many messages as the list needs.
+message ChunkList {
+  uint64 request_id = 1;
+  FileStatus status = 2;
+  repeated Chunk chunks = 3;
+  // The last message of the list.
+  bool last = 4;
+}
+
+message Range {
+  int64 offset = 1;
+  int64 length = 2;
+}
+
+// GetRanges asks for byte ranges of a large file, answered by FileBatch
+// messages.
+message GetRanges {
+  uint64 request_id = 1;
+  string folder_id = 2;
+  string project = 3;
+  FileRef file = 4;
+  repeated Range ranges = 5;
+}
+
+// Progress reports how far the sender has come with the receiver's index of
+// a project: applied is renamed into place, durable is flushed to disk and
+// committed to the sender's index.
+message Progress {
+  string folder_id = 1;
+  string project = 2;
+  uint64 applied_seq = 3;
+  uint64 durable_seq = 4;
+}

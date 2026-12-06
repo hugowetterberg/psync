@@ -354,13 +354,64 @@ func (ix *Index) Apply(ctx context.Context, project int64, changes []Change) err
 
 	defer func() { _ = tx.Rollback() }()
 
+	err = ApplyTx(ctx, tx, project, changes)
+	if err != nil {
+		return err
+	}
+
+	err = tx.Commit()
+	if err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+
+	return nil
+}
+
+// NextSeq hands out the next sequence number within tx. Sequence numbers
+// are never reused, also not after the entry that held the highest one is
+// untracked.
+func NextSeq(ctx context.Context, tx *sql.Tx) (int64, error) {
 	var seq int64
 
-	err = tx.QueryRowContext(ctx,
-		`SELECT coalesce(max(seq), 0) FROM entry`).Scan(&seq)
+	err := tx.QueryRowContext(ctx,
+		`UPDATE index_seq SET seq = seq + 1 WHERE id = 1 RETURNING seq`).Scan(&seq)
+	if err != nil {
+		return 0, fmt.Errorf("advance sequence: %w", err)
+	}
+
+	return seq, nil
+}
+
+// ApplyTx is Apply within a transaction of the caller's, so that entries
+// can be committed together with other rows.
+func ApplyTx(ctx context.Context, tx *sql.Tx, project int64, changes []Change) error {
+	var seq int64
+
+	err := tx.QueryRowContext(ctx,
+		`SELECT seq FROM index_seq WHERE id = 1`).Scan(&seq)
 	if err != nil {
 		return fmt.Errorf("read sequence: %w", err)
 	}
+
+	start := seq
+
+	// Prepared once: a scan or an apply writes entries by the thousand.
+	upsert, err := tx.PrepareContext(ctx, `
+INSERT INTO entry(project, `+entryColumns+`)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(project, path) DO UPDATE SET
+       fold_key = excluded.fold_key, kind = excluded.kind,
+       deleted = excluded.deleted, hash = excluded.hash,
+       target = excluded.target, exec = excluded.exec,
+       size = excluded.size, mtime_ns = excluded.mtime_ns,
+       ctime_ns = excluded.ctime_ns, inode = excluded.inode,
+       dev = excluded.dev, indexed_ns = excluded.indexed_ns,
+       seq = excluded.seq`)
+	if err != nil {
+		return fmt.Errorf("prepare entry write: %w", err)
+	}
+
+	defer func() { _ = upsert.Close() }()
 
 	for i := range changes {
 		c := &changes[i]
@@ -391,17 +442,7 @@ func (ix *Index) Apply(ctx context.Context, project int64, changes []Change) err
 			target = e.Target
 		}
 
-		_, err := tx.ExecContext(ctx, `
-INSERT INTO entry(project, `+entryColumns+`)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(project, path) DO UPDATE SET
-       fold_key = excluded.fold_key, kind = excluded.kind,
-       deleted = excluded.deleted, hash = excluded.hash,
-       target = excluded.target, exec = excluded.exec,
-       size = excluded.size, mtime_ns = excluded.mtime_ns,
-       ctime_ns = excluded.ctime_ns, inode = excluded.inode,
-       dev = excluded.dev, indexed_ns = excluded.indexed_ns,
-       seq = excluded.seq`,
+		_, err := upsert.ExecContext(ctx,
 			project, e.Path, e.FoldKey, e.Kind, boolInt(e.Deleted),
 			e.Hash, target, boolInt(e.Exec), e.Size, e.MtimeNS, e.CtimeNS,
 			int64(e.Inode), int64(e.Dev), e.IndexedNS, e.Seq)
@@ -410,9 +451,12 @@ ON CONFLICT(project, path) DO UPDATE SET
 		}
 	}
 
-	err = tx.Commit()
-	if err != nil {
-		return fmt.Errorf("commit: %w", err)
+	if seq != start {
+		_, err := tx.ExecContext(ctx,
+			`UPDATE index_seq SET seq = ? WHERE id = 1`, seq)
+		if err != nil {
+			return fmt.Errorf("write sequence: %w", err)
+		}
 	}
 
 	return nil

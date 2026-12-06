@@ -11,10 +11,12 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/hugowetterberg/psync/internal/activity"
 	"github.com/hugowetterberg/psync/internal/config"
 	"github.com/hugowetterberg/psync/internal/daemon"
+	"github.com/hugowetterberg/psync/internal/filesync"
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 	"github.com/hugowetterberg/psync/internal/localapi"
 	"github.com/hugowetterberg/psync/internal/peering"
@@ -44,6 +46,7 @@ type setup struct {
 	peering    peering.Options
 	activity   activity.Options
 	scanner    []scanner.Option
+	sync       filesync.Options
 }
 
 // WithConfig sets locations explicitly. Fields left empty get fresh
@@ -73,6 +76,13 @@ func WithActivity(opts activity.Options) Option {
 // WithScanner passes scanner options, such as scanner.WithByteRate(0).
 func WithScanner(opts ...scanner.Option) Option {
 	return func(s *setup) { s.scanner = append(s.scanner, opts...) }
+}
+
+// WithSync tunes file sync (see daemon.Options.Sync). Intervals left at
+// zero get short test values, so that peers find each other and notice
+// changes quickly.
+func WithSync(opts filesync.Options) Option {
+	return func(s *setup) { s.sync = opts }
 }
 
 // WithLogLevel sets the level of the test log output. Defaults to debug.
@@ -151,13 +161,26 @@ func Open(t testing.TB, name string, opts ...Option) (*daemon.Daemon, config.Con
 		t.Fatalf("resolve config: %v", err)
 	}
 
+	syncOpts := s.sync
+	if syncOpts.DialInterval == 0 {
+		syncOpts.DialInterval = 200 * time.Millisecond
+	}
+
+	if syncOpts.PollInterval == 0 {
+		syncOpts.PollInterval = 100 * time.Millisecond
+	}
+
 	d, err := daemon.Open(t.Context(), daemon.Options{
-		Config:         cfg,
-		Logger:         Logger(t, name, s.level),
-		Migrations:     s.migrations,
-		Peering:        peerOpts,
-		Activity:       s.activity,
-		ScannerOptions: s.scanner,
+		Config:     cfg,
+		Logger:     Logger(t, name, s.level),
+		Migrations: s.migrations,
+		Peering:    peerOpts,
+		Activity:   s.activity,
+		Sync:       syncOpts,
+		// Tests are not throttled; WithScanner options apply on top.
+		ScannerOptions: append([]scanner.Option{
+			scanner.WithByteRate(0), scanner.WithFileRate(0), scanner.WithIdleIO(false),
+		}, s.scanner...),
 	})
 	if err != nil {
 		return nil, cfg, err

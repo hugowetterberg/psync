@@ -406,7 +406,13 @@ func (m *Manager) treeEvent(ctx context.Context, ref *watchRef, name, abs string
 	p := ref.project
 	rel := joinRel(ref.rel, name)
 
-	if pathsafe.CheckName(name) != nil || m.isEcho(abs) {
+	if pathsafe.CheckName(name) != nil {
+		return
+	}
+
+	if m.isEcho(abs) {
+		m.watchEchoDir(ctx, p, rel, abs)
+
 		return
 	}
 
@@ -439,4 +445,28 @@ func (m *Manager) treeEvent(ctx context.Context, ref *watchRef, name, abs string
 
 	m.touch(ctx, p, ReasonEvent)
 	m.enqueue(p, rel, m.opts.Settle)
+}
+
+// watchEchoDir watches a directory psync itself made in an active
+// project, such as one file sync created for a peer's files. Its creation
+// is neither activity nor a reason to scan, but what the user does in it
+// later has to be seen.
+func (m *Manager) watchEchoDir(ctx context.Context, p *project, rel, abs string) {
+	if m.watches[abs] != nil {
+		return
+	}
+
+	info, err := os.Lstat(abs)
+	if err != nil || !info.IsDir() || p.engine.Ignore.Path(rel, true).Matched {
+		return
+	}
+
+	root, err := os.OpenRoot(p.root())
+	if err != nil {
+		return
+	}
+
+	m.addTree(ctx, p, root, rel, make(map[string]bool))
+
+	_ = root.Close()
 }

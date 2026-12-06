@@ -123,17 +123,29 @@ func TestRestartKeepsState(t *testing.T) {
 }
 
 func TestUpgradeTakesBackup(t *testing.T) {
+	// The daemon needs its real schema to start, so the two releases are
+	// today's migrations plus one, and plus two.
 	v1 := fstest.MapFS{
-		"20260101000000_a.sql": {Data: []byte(`CREATE TABLE a(x INTEGER) STRICT;`)},
+		"29990101000000_a.sql": {Data: []byte(`CREATE TABLE a(x INTEGER) STRICT;`)},
 	}
 	v2 := fstest.MapFS{
-		"20260101000000_a.sql": v1["20260101000000_a.sql"],
-		"20260201000000_b.sql": {Data: []byte(`CREATE TABLE b(x INTEGER) STRICT;`)},
+		"29990101000000_a.sql": v1["29990101000000_a.sql"],
+		"29990201000000_b.sql": {Data: []byte(`CREATE TABLE b(x INTEGER) STRICT;`)},
+	}
+
+	current, err := db.LoadMigrations(db.Migrations())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, m := range current {
+		v1[m.ID+".sql"] = &fstest.MapFile{Data: []byte(m.SQL)}
+		v2[m.ID+".sql"] = &fstest.MapFile{Data: []byte(m.SQL)}
 	}
 
 	a := daemontest.Start(t, "a", daemontest.WithMigrations(v1))
 
-	err := a.Stop()
+	err = a.Stop()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +153,7 @@ func TestUpgradeTakesBackup(t *testing.T) {
 	again := daemontest.Start(t, "a",
 		daemontest.WithConfig(a.Config), daemontest.WithMigrations(v2))
 
-	if v := again.Daemon.Info().SchemaVersion; v != "20260201000000_b" {
+	if v := again.Daemon.Info().SchemaVersion; v != "29990201000000_b" {
 		t.Fatalf("schema version = %q", v)
 	}
 

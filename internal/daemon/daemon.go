@@ -23,6 +23,7 @@ import (
 	"github.com/hugowetterberg/psync/internal/activity"
 	"github.com/hugowetterberg/psync/internal/config"
 	"github.com/hugowetterberg/psync/internal/db"
+	"github.com/hugowetterberg/psync/internal/filesync"
 	"github.com/hugowetterberg/psync/internal/gen/psync/local/v1/localv1connect"
 	"github.com/hugowetterberg/psync/internal/identity"
 	"github.com/hugowetterberg/psync/internal/index"
@@ -56,6 +57,10 @@ type Options struct {
 	// timeouts, scan intervals and watch budget. Logger is filled in by
 	// Open.
 	Activity activity.Options
+	// Sync tunes file sync: intervals, the size from which files are
+	// chunked, the durability primitive and test failpoints. DB, Index,
+	// Rules, Peers, Scanner and Logger are filled in by Open.
+	Sync filesync.Options
 }
 
 // Daemon is an opened psync daemon, ready to serve.
@@ -74,6 +79,7 @@ type Daemon struct {
 	index   *index.Index
 	rules   *rules.Store
 	scanner *scanner.Scanner
+	sync    *filesync.Engine
 
 	activity *activity.Manager
 
@@ -162,6 +168,59 @@ func Open(ctx context.Context, opts Options) (_ *Daemon, outErr error) {
 	d.peers, err = peering.New(ctx, peerOpts)
 	if err != nil {
 		return nil, err
+	}
+
+	syncOpts := opts.Sync
+	syncOpts.DB = conn
+	syncOpts.Index = d.index
+	syncOpts.Rules = d.rules
+	syncOpts.Peers = d.peers
+	syncOpts.Scanner = d.scanner
+	syncOpts.Logger = logger
+
+	// What file sync writes into a tree is psync's own, not the user's:
+	// the watcher drops its events. A project a peer changed is active,
+	// and that is also how a project directory created for a peer is
+	// registered, since its creation is an echo.
+	if syncOpts.ExpectWrite == nil {
+		syncOpts.ExpectWrite = d.activity.ExpectWrite
+	}
+
+	onApplied := syncOpts.OnApplied
+	syncOpts.OnApplied = func(folder index.Folder, project string) {
+		actx := context.WithoutCancel(ctx)
+
+		err := d.activity.MarkActive(actx, folder.ID, project, activity.ReasonPeer)
+		if errors.Is(err, index.ErrNotFound) {
+			// A parent folder registered since the manager last looked.
+			err = d.activity.SyncFolders(actx)
+			if err == nil {
+				err = d.activity.MarkActive(actx, folder.ID, project, activity.ReasonPeer)
+			}
+		}
+
+		if err != nil {
+			logger.Warn("mark project active after a peer's change",
+				"folder_id", folder.FolderID, "project", project, "err", err)
+		}
+
+		if onApplied != nil {
+			onApplied(folder, project)
+		}
+	}
+
+	d.sync, err = filesync.New(ctx, syncOpts)
+	if err != nil {
+		return nil, fmt.Errorf("set up file sync: %w", err)
+	}
+
+	d.peers.HandleApproved(d.sync.Handler())
+
+	// Before anything is scanned or synced: what a crash left between a
+	// rename and its index row must not be taken for a local edit.
+	err = d.sync.Recover(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("recover interrupted applies: %w", err)
 	}
 
 	d.info = localapi.DaemonInfo{
@@ -317,6 +376,11 @@ func (d *Daemon) Activity() *activity.Manager {
 	return d.activity
 }
 
+// Sync is the file sync engine.
+func (d *Daemon) Sync() *filesync.Engine {
+	return d.sync
+}
+
 // Config is the daemon's resolved configuration.
 func (d *Daemon) Config() config.Config {
 	return d.cfg
@@ -361,6 +425,12 @@ func (d *Daemon) Serve(ctx context.Context) error {
 		}
 	}()
 
+	syncErr := make(chan error, 1)
+
+	go func() {
+		syncErr <- d.sync.Run(peerCtx)
+	}()
+
 	var serveErr error
 
 	select {
@@ -368,6 +438,8 @@ func (d *Daemon) Serve(ctx context.Context) error {
 	case serveErr = <-errc:
 	case serveErr = <-peerErr:
 		peerErr <- nil
+	case serveErr = <-syncErr:
+		syncErr <- nil
 	}
 
 	d.logger.Info("daemon stopping")
@@ -380,7 +452,14 @@ func (d *Daemon) Serve(ctx context.Context) error {
 		d.logger.Warn("local API did not shut down cleanly", "err", err)
 	}
 
+	// Sync streams are long-lived requests on the peer listener; they
+	// end when the engine stops, which lets the listener shut down.
 	stopPeers()
+
+	err = <-syncErr
+	if err != nil {
+		d.logger.Warn("file sync did not stop cleanly", "err", err)
+	}
 
 	err = <-peerErr
 	if err != nil {
@@ -419,6 +498,10 @@ func (d *Daemon) Close() error {
 
 		if d.activity != nil {
 			errs = append(errs, d.activity.Close())
+		}
+
+		if d.sync != nil {
+			errs = append(errs, d.sync.Close())
 		}
 
 		if d.db != nil {

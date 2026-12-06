@@ -293,7 +293,12 @@ func (e *env) waitGone(project, p string) {
 func (e *env) activate(project string) {
 	e.t.Helper()
 
+	// Counted before the state is read: a project that something else
+	// (a sentinel event from setting up the test) activates after this
+	// point is seen as not active yet, and its activation scan is counted
+	// as the one to wait for.
 	before := e.wholeScans(project)
+	wasActive := e.status(project).State == activity.Active
 
 	err := e.m.MarkActive(e.t.Context(), e.folder.ID, project, activity.ReasonRequest)
 	if err != nil {
@@ -302,7 +307,7 @@ func (e *env) activate(project string) {
 
 	e.waitState(project, activity.Active)
 
-	if e.status(project).Since.Equal(e.clock.Now()) {
+	if !wasActive && e.status(project).Since.Equal(e.clock.Now()) {
 		e.eventually(project+" scanned on activation", func() bool {
 			return e.wholeScans(project) > before
 		})

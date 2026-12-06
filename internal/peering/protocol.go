@@ -13,9 +13,12 @@ import (
 
 // Peer protocol versions this build speaks. Peers use the highest version
 // both speak; protobuf changes stay additive within the range.
+//
+//   - 1: pairing and Hello.
+//   - 2: SyncService, the file sync stream.
 const (
 	ProtocolMin uint32 = 1
-	ProtocolMax uint32 = 1
+	ProtocolMax uint32 = 2
 )
 
 // DefaultProtocols is the range this build speaks.

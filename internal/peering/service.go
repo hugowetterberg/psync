@@ -110,6 +110,14 @@ type Service struct {
 	server   *http.Server
 	wake     chan struct{}
 
+	// mux is the peer API; services of other subsystems are added to it
+	// with HandleApproved.
+	mux *http.ServeMux
+	ew  *connect.ErrorWriter
+
+	hookMu      sync.Mutex
+	forgetHooks []func(id string)
+
 	// contactMu serialises contacting one peer at a time, so that the
 	// loop and an operation from the local API don't race.
 	contactMu sync.Mutex
@@ -368,6 +376,8 @@ func (s *Service) Handler() http.Handler {
 	ew := connect.NewErrorWriter(opts...)
 
 	mux := http.NewServeMux()
+	s.mux = mux
+	s.ew = ew
 
 	// Open to any certificate: this is how an unknown machine asks to
 	// pair. RequestPairing rate limits and caps pending requests itself.
@@ -379,6 +389,40 @@ func (s *Service) Handler() http.Handler {
 	mux.Handle(path, s.identify(ew, s.requireApproved(ew, h)))
 
 	return mux
+}
+
+// HandleApproved mounts another subsystem's peer service, for approved
+// peers only: the caller's approval is checked against the database when
+// the call starts, and its identity is in the context
+// (CallerFromContext). A long-lived stream is not re-checked; register an
+// OnForget hook to end the streams of a peer that is forgotten.
+func (s *Service) HandleApproved(path string, h http.Handler) {
+	s.mux.Handle(path, s.identify(s.ew, s.requireApproved(s.ew, h)))
+}
+
+// OnForget registers a function that is called after a peer has been
+// forgotten.
+func (s *Service) OnForget(fn func(id string)) {
+	s.hookMu.Lock()
+	defer s.hookMu.Unlock()
+
+	s.forgetHooks = append(s.forgetHooks, fn)
+}
+
+// StreamClient returns an HTTP client for long-lived streams to one peer,
+// whose certificate is pinned to the peer's ID. Unlike the client used
+// for unary calls it has no overall timeout. Close its idle connections
+// when done.
+func (s *Service) StreamClient(id string) *http.Client {
+	hc := s.httpClient(id)
+	hc.Timeout = 0
+
+	return hc
+}
+
+// BaseURL is the URL of the peer API at an address.
+func BaseURL(addr string) string {
+	return baseURL(addr)
 }
 
 // identify puts the caller's identity in the request context, refusing
@@ -687,6 +731,14 @@ func (s *Service) Forget(ctx context.Context, id string) error {
 	}
 
 	s.logger.InfoContext(ctx, "peer forgotten", "peer", id)
+
+	s.hookMu.Lock()
+	hooks := append([]func(string){}, s.forgetHooks...)
+	s.hookMu.Unlock()
+
+	for _, fn := range hooks {
+		fn(id)
+	}
 
 	return nil
 }

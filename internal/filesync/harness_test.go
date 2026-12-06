@@ -1,0 +1,415 @@
+package filesync_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/hugowetterberg/psync/internal/activity"
+	"github.com/hugowetterberg/psync/internal/config"
+	"github.com/hugowetterberg/psync/internal/daemontest"
+	"github.com/hugowetterberg/psync/internal/filesync"
+	"github.com/hugowetterberg/psync/internal/index"
+	"github.com/hugowetterberg/psync/internal/scanner"
+)
+
+const folderID = "shared"
+
+// peer is a daemon with one parent folder, shared with the other peers of
+// a test by its folder ID.
+type peer struct {
+	*daemontest.Instance
+
+	t      testing.TB
+	name   string
+	root   string
+	folder index.Folder
+	sync   filesync.Options
+	act    activity.Options
+}
+
+// startPeer starts a daemon with an empty parent folder.
+func startPeer(t testing.TB, name string, opts filesync.Options) *peer {
+	t.Helper()
+
+	return startPeerAt(t, name, filepath.Join(t.TempDir(), "tree-"+name), opts)
+}
+
+// startPeerAt starts a daemon whose parent folder is root, which may hold
+// a tree already.
+func startPeerAt(t testing.TB, name, root string, opts filesync.Options) *peer {
+	t.Helper()
+
+	err := os.MkdirAll(root, 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	p := peer{t: t, name: name, root: root, sync: opts}
+	p.start(daemontest.NewConfig(t))
+
+	return &p
+}
+
+func (p *peer) start(cfg config.Config) {
+	p.t.Helper()
+
+	p.Instance = daemontest.Start(p.t, p.name,
+		daemontest.WithSync(p.sync),
+		daemontest.WithActivity(p.act),
+		daemontest.WithLogLevel(logLevel()),
+		daemontest.WithConfig(cfg))
+
+	// A restart must come back on the same port: the other peers know
+	// this one by its address.
+	p.Config.PeerAddr = p.PeerAddr()
+
+	err := scanner.PrepareFolder(p.root)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+
+	p.folder, err = p.Daemon.Index().AddFolder(p.t.Context(), folderID, p.root)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// restart stops the daemon and starts it again on the same state, as
+// after a crash or a reboot.
+func (p *peer) restart() {
+	p.t.Helper()
+
+	cfg := p.Config
+
+	err := p.Stop()
+	if err != nil {
+		p.t.Fatal(err)
+	}
+
+	p.start(cfg)
+}
+
+// stop stops the daemon; resume starts it again on the same state.
+func (p *peer) stop() {
+	p.t.Helper()
+
+	err := p.Stop()
+	if err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func (p *peer) resume() {
+	p.t.Helper()
+
+	p.start(p.Config)
+}
+
+// diverge makes changes on a and on b that neither peer has seen of the
+// other when they meet again: each is scanned while the other is down.
+func diverge(a, b *peer, onA, onB func()) {
+	a.t.Helper()
+
+	a.stop()
+	onB()
+	b.scan()
+	b.stop()
+
+	a.resume()
+	onA()
+	a.scan()
+
+	b.resume()
+}
+
+// path is the absolute path of a slash-separated path in the parent
+// folder.
+func (p *peer) path(rel string) string {
+	return filepath.Join(p.root, filepath.FromSlash(rel))
+}
+
+func (p *peer) write(rel, content string) {
+	p.t.Helper()
+
+	err := os.MkdirAll(filepath.Dir(p.path(rel)), 0o755)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+
+	err = os.WriteFile(p.path(rel), []byte(content), 0o644)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+func (p *peer) read(rel string) string {
+	p.t.Helper()
+
+	data, err := os.ReadFile(p.path(rel))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+
+	return string(data)
+}
+
+func (p *peer) exists(rel string) bool {
+	_, err := os.Lstat(p.path(rel))
+
+	return err == nil
+}
+
+func (p *peer) remove(rel string) {
+	p.t.Helper()
+
+	err := os.RemoveAll(p.path(rel))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// scan runs the cheap scan over the parent folder and tells the sync
+// engine about it, as the watcher will.
+func (p *peer) scan() {
+	p.t.Helper()
+
+	_, err := p.Daemon.Scanner().ScanFolder(p.t.Context(), p.folder)
+	if err != nil {
+		p.t.Fatalf("%s: scan: %v", p.Name, err)
+	}
+
+	p.Daemon.Sync().Notify()
+}
+
+// tree describes everything in the parent folder outside .psync: for
+// every path its kind, and the digest of a file with its exec bit or the
+// target of a symlink.
+func (p *peer) tree() map[string]string {
+	p.t.Helper()
+
+	out := make(map[string]string)
+
+	err := filepath.WalkDir(p.root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		rel, _ := filepath.Rel(p.root, path)
+		rel = filepath.ToSlash(rel)
+
+		if rel == "." {
+			return nil
+		}
+
+		if rel == ".psync" {
+			return filepath.SkipDir
+		}
+
+		switch {
+		case d.IsDir():
+			out[rel] = "dir"
+		case d.Type() == fs.ModeSymlink:
+			target, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+
+			out[rel] = "link " + target
+		default:
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+
+			sum := sha256.Sum256(data)
+			out[rel] = fmt.Sprintf("file %s exec=%v mtime=%d",
+				hex.EncodeToString(sum[:8]), info.Mode()&0o100 != 0, info.ModTime().UnixNano())
+		}
+
+		return nil
+	})
+	if err != nil {
+		p.t.Fatal(err)
+	}
+
+	return out
+}
+
+// pairAll pairs every peer with every other.
+func pairAll(t testing.TB, peers ...*peer) {
+	t.Helper()
+
+	for i, a := range peers {
+		for _, b := range peers[i+1:] {
+			daemontest.Pair(t, a.Instance, b.Instance)
+		}
+	}
+
+	connect(peers...)
+}
+
+// connect has every peer contact the others and open its sync streams
+// now, rather than at the next interval.
+func connect(peers ...*peer) {
+	for _, p := range peers {
+		p.Daemon.Peers().Wake()
+		p.Daemon.Sync().Wake()
+	}
+}
+
+func eventually(t testing.TB, what string, cond func() bool) {
+	t.Helper()
+
+	deadline := time.Now().Add(30 * time.Second)
+
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// settled reports whether a peer has nothing left to tell any peer it is
+// connected to, for every project.
+func (p *peer) settled(ctx context.Context) bool {
+	projects, err := p.Daemon.Index().Projects(ctx, p.folder.ID)
+	if err != nil {
+		return false
+	}
+
+	for _, proj := range projects {
+		out, err := p.Daemon.Sync().OptedOut(ctx, folderID, proj.Name)
+		if err != nil || out {
+			continue
+		}
+
+		status, err := p.Daemon.Sync().SyncStatus(ctx, folderID, proj.Name)
+		if err != nil {
+			return false
+		}
+
+		for _, ps := range status {
+			if ps.Connected && ps.Shares && !ps.InSync {
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
+// converge scans every peer and waits until all of them hold the same
+// tree and have nothing left to send. It returns that tree.
+func converge(t testing.TB, peers ...*peer) map[string]string {
+	t.Helper()
+
+	connect(peers...)
+
+	var last string
+
+	deadline := time.Now().Add(convergeTimeout)
+
+	for {
+		for _, p := range peers {
+			p.scan()
+		}
+
+		same := true
+		first := peers[0].tree()
+
+		for _, p := range peers[1:] {
+			if !maps.Equal(first, p.tree()) {
+				same = false
+				last = diff(peers[0].Name, first, p.Name, p.tree())
+			}
+		}
+
+		if same {
+			settled := true
+
+			for _, p := range peers {
+				settled = settled && p.settled(t.Context())
+			}
+
+			if settled {
+				return first
+			}
+
+			last = "trees are equal, but a peer still has something to send"
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("peers did not converge: %s", last)
+		}
+
+		time.Sleep(30 * time.Millisecond)
+	}
+}
+
+func diff(an string, a map[string]string, bn string, b map[string]string) string {
+	var out []string
+
+	for _, k := range slices.Sorted(maps.Keys(a)) {
+		if b[k] != a[k] {
+			out = append(out, fmt.Sprintf("%s: %s has %q, %s has %q", k, an, a[k], bn, b[k]))
+		}
+	}
+
+	for _, k := range slices.Sorted(maps.Keys(b)) {
+		if _, ok := a[k]; !ok {
+			out = append(out, fmt.Sprintf("%s: only %s has %q", k, bn, b[k]))
+		}
+	}
+
+	if len(out) > 8 {
+		out = append(out[:8], fmt.Sprintf("and %d more", len(out)-8))
+	}
+
+	return strings.Join(out, "; ")
+}
+
+// psyncFiles lists the names in a directory under the parent folder's
+// .psync.
+func (p *peer) psyncFiles(dir string) []string {
+	entries, err := os.ReadDir(filepath.Join(p.root, ".psync", dir))
+	if err != nil {
+		return nil
+	}
+
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+
+	return names
+}
+
+// convergeTimeout bounds converge.
+const convergeTimeout = 20 * time.Second
+
+// logLevel is info, or debug with PSYNC_TEST_DEBUG set.
+func logLevel() slog.Level {
+	if os.Getenv("PSYNC_TEST_DEBUG") != "" {
+		return slog.LevelDebug
+	}
+
+	return slog.LevelInfo
+}

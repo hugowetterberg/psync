@@ -49,9 +49,10 @@ it.
 - `internal/daemon`: the daemon's lifecycle. Subsystems hang off `Daemon`
   and are started in `Open` and stopped in `Close`. Each one shares the
   daemon's single `*sql.DB`, is exposed through an accessor
-  (`Daemon.Index()`, `Scanner()`, `Peers()`) for tests and later
+  (`Daemon.Index()`, `Scanner()`, `Peers()`, `Sync()`) for tests and later
   subsystems, and takes its tuning through one field on `daemon.Options`
-  (`ScannerOptions`, `Peering`) rather than through new `Open` arguments.
+  (`ScannerOptions`, `Peering`, `Sync`) rather than through new `Open`
+  arguments.
   `Close` stops subsystems before closing the database.
 - `internal/db`: the SQLite database and its migrations.
 - `internal/index`: the local index of parent folders, projects and their
@@ -67,6 +68,12 @@ it.
 - `internal/activity`: the active, inactive and dormant states, watching
   active projects, sentinels on resting ones, scheduled scans, polling of
   demoted directories and echo suppression.
+- `internal/filesync`: replication of working-tree files between peers:
+  version vectors, the sync stream, transfer, the apply pipeline, crash
+  recovery, tombstones, conflicts, the trash and opting out. See
+  [file-sync.md](file-sync.md).
+- `internal/treefs`: file operations relative to open directories that
+  never follow a symlink, with `renameat2` and `syncfs`.
 - `internal/localapi`: local API service implementations and the client.
 - `internal/logging`: slog setup and the journald handler.
 - `internal/systemd`: the user unit and `sd_notify`.
@@ -177,8 +184,14 @@ Test upgrades with `db.OpenOptions.Migrations` or
   into tombstones. For the same reason, a directory that cannot be read
   keeps its index entries.
 - An entry's `seq` changes only when its content, kind or existence does.
-  A stat-only change rewrites the row and keeps the `seq`, so later
-  replication can follow `seq` without seeing touched files.
+  A stat-only change rewrites the row and keeps the `seq`, so replication
+  follows `seq` without seeing touched files.
+- Sequence numbers come from `index.NextSeq` and `index.ApplyTx`, which
+  take them from the `index_seq` row. They are never reused and never
+  start over, because they double as version counters. Do not derive one
+  from `max(entry.seq)`.
+- Code that writes entries together with other rows uses `index.ApplyTx`
+  inside its own transaction.
 - A path a rule newly ignores is untracked (its row removed, no
   tombstone); a path that went away gets a tombstone.
 - `indexed_ns` comes from the filesystem's clock: the scan writes
@@ -216,6 +229,9 @@ Test upgrades with `db.OpenOptions.Migrations` or
     `MarkActive(folder, project, reason)`. That is also how a project
     directory psync itself created gets registered, since its creation is
     suppressed as an echo;
+  - an echo is neither activity nor a reason to scan, but a directory
+    psync created in an active project is still watched, so that what the
+    user does in it later is seen;
   - after registering a parent folder, `SyncFolders` starts watching it
     right away instead of on the next tick.
 - Tests drive the state machine with a fake clock (`Options.Now`), zero
@@ -224,6 +240,59 @@ Test upgrades with `db.OpenOptions.Migrations` or
   tests wait for one. Events are handled in order, so a test that needs
   to know an event was ignored makes a later, visible change and waits
   for that.
+
+## File sync
+
+[file-sync.md](file-sync.md) describes what the engine does. For working
+on it:
+
+- **The order of an apply is the contract**: temporary file, intent row
+  (committed with `store.durableTx`), rename, flush, index commit. A change
+  that writes an index row for a path before the flush that covers it, or
+  moves something into a tree without an intent row, breaks crash safety.
+- **A path with an intent row is not a local change.** Anything that
+  stamps, announces or releases entries excludes paths that have one, and
+  code that removes an intent without committing the entry calls
+  `touchUnstamped`, so that a real local change made meanwhile is seen
+  again.
+- **Tree writes go through `internal/treefs`**, never through paths, and
+  never through `os.Root`, which follows symlinks that stay inside the
+  root.
+- **Tell the engine about index changes** with `Engine.Notify()`. It also
+  polls the sequence number (`Options.PollInterval`, one second by
+  default), so nothing is lost without the call, only delayed.
+- **The daemon joins file sync to the activity manager**: it sets
+  `filesync.Options.ExpectWrite` to `activity.Manager.ExpectWrite` and
+  turns `Options.OnApplied` into `MarkActive(..., ReasonPeer)`. An apply
+  announces the project directory, every parent directory it may create
+  and each path it changes; the action's own path is done right after its
+  rename, the directories when the batch is. A new way of writing into a
+  tree (restoring from the trash, resolving a conflict) goes through the
+  same hook. `TestPeerChangesActivateWithoutEchoes` covers the contract.
+- **Failpoints** (`filesync.Fail*`, `Options.Failpoint`) stop the engine
+  dead between the steps of an apply, without any cleanup. A test then
+  stops the daemon, damages the tree the way a power loss would, and
+  starts the daemon again; see `crash_test.go`. A new step in the apply
+  gets a failpoint and a test.
+- The test harness in `harness_test.go` starts peers that share one parent
+  folder (`startPeer`), pairs them (`pairAll`), scans and waits for equal
+  trees (`converge`), and makes changes neither peer has seen of the other
+  (`diverge`). A peer keeps its port across restarts, because the others
+  know it by address.
+- `PSYNC_TEST_DEBUG=1` shows debug logs, including how long each step of
+  every applied batch took.
+- `TestManySmallFilesThroughput` reports throughput; `PSYNC_BENCH_FILES`
+  sets the number of files. Test directories are on tmpfs on most
+  machines, where `syncfs` is free; set `TMPDIR` to a directory on a real
+  disk for numbers that mean something:
+
+  ```
+  TMPDIR=/var/tmp/psync-bench PSYNC_BENCH_FILES=20000 \
+      go test ./internal/filesync -run TestManySmallFilesThroughput -v
+  ```
+
+  `internal/filesync/testdata/syncthing-bench.py <files> <size> <dir>`
+  times the same workload between two local Syncthing instances.
 
 ## Protobuf and Connect
 
@@ -256,7 +325,14 @@ Test upgrades with `db.OpenOptions.Migrations` or
   other, so it never changes incompatibly, whatever the protocol version.
 - The peer protocol range is `peering.ProtocolMin`..`ProtocolMax`. Raise
   `ProtocolMax` when a peer API change needs both sides to know about it,
-  and `ProtocolMin` only when dropping support for an old version.
+  and `ProtocolMin` only when dropping support for an old version. Version
+  2 added `SyncService`; a subsystem that needs a version checks the
+  negotiated one before it dials (`filesync.MinProtocol`).
+- A subsystem's peer service is mounted with
+  `peering.Service.HandleApproved`, dials with `StreamClient` and
+  `BaseURL`, and learns of a forgotten peer through `OnForget`. Approval is
+  checked when a call starts, so a long-lived stream must end itself when
+  its peer is forgotten.
 - The local API (unix socket, plain HTTP/1.1) keeps to unary and
   server-streaming RPCs. Register its services on the mux in
   `daemon.listen`, and add a client to `localapi.Clients`.
@@ -293,7 +369,13 @@ Instances stop when the test ends, or with `Stop()`.
   tests run them with `cli.MainWithInput`, and confirm prompts on a
   pseudo-terminal (`openPTY` in `internal/cli/peer_test.go`).
 - `daemontest.WithActivity` tunes the activity manager, and
-  `daemontest.WithScanner` passes scanner options (rate limits off).
+  `daemontest.WithScanner` passes scanner options, applied after the
+  test defaults.
+- `daemontest.WithSync` tunes file sync. Test daemons dial peers every
+  200 ms and poll the index every 100 ms, and their scanners are not
+  throttled.
+- A test that replaces the migrations keeps the real ones and adds to
+  them: the daemon needs its schema to start.
 - Extend `daemontest` with options as subsystems arrive (listener addresses,
   parent folders, pairing two instances), rather than repeating setup in
   each test.
