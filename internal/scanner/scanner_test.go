@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -932,5 +934,108 @@ func TestScanCancelled(t *testing.T) {
 
 	if e.entries("p")["a.txt"].Deleted {
 		t.Error("a cancelled scan wrote tombstones")
+	}
+}
+
+// The first scan of a parent folder is held to the first-scan limits,
+// unlimited by default; every other scan to the scanner's.
+func TestFirstScanIsNotThrottled(t *testing.T) {
+	const rate = 2 << 20
+
+	e := newEnv(t, WithByteRate(rate))
+
+	data := make([]byte, 6<<20)
+	for i := range data {
+		data[i] = byte(i * 7)
+	}
+
+	e.write("p1/big.bin", string(data))
+
+	var (
+		hashed   atomic.Int64
+		total    int
+		projects []string
+	)
+
+	start := time.Now()
+
+	res, err := e.sc.ScanFolderWith(t.Context(), e.folder, FolderScan{
+		First:   true,
+		OnStart: func(n int) { total = n },
+		OnProject: func(name string, r *Result, err error) {
+			if err != nil || r == nil {
+				t.Errorf("%s: %v", name, err)
+			}
+
+			projects = append(projects, name)
+		},
+		Hashed: &hashed,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("the first scan took %v; at the scanner's %d B/s it would take 2.5 s", d, rate)
+	}
+
+	if total != 1 || !slices.Equal(projects, []string{"p1"}) || len(res.Projects) != 1 {
+		t.Errorf("total %d, projects %v, result %+v", total, projects, res)
+	}
+
+	if hashed.Load() != int64(len(data)) {
+		t.Errorf("hashed %d bytes, want %d", hashed.Load(), len(data))
+	}
+
+	// Another project, scanned as usual: the limit holds. The burst
+	// covers the first second's worth.
+	e.write("p2/big.bin", string(data))
+
+	start = time.Now()
+
+	_, err = e.sc.ScanProject(t.Context(), e.folder, "p2")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if d := time.Since(start); d < 1500*time.Millisecond {
+		t.Errorf("a later scan took %v; the byte rate should hold it to about 2 s", d)
+	}
+}
+
+// The entry rate is lifted for a first scan too.
+func TestFirstScanIsNotThrottledByEntries(t *testing.T) {
+	const rate = 500
+
+	e := newEnv(t, WithFileRate(rate))
+
+	for i := range 3 * rate {
+		e.write(fmt.Sprintf("p1/f%04d", i), "x")
+	}
+
+	start := time.Now()
+
+	_, err := e.sc.ScanFolderWith(t.Context(), e.folder, FolderScan{First: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("the first scan took %v; at %d entries/s it would take 2 s", d, rate)
+	}
+
+	for i := range 3 * rate {
+		e.write(fmt.Sprintf("p2/f%04d", i), "x")
+	}
+
+	start = time.Now()
+
+	_, err = e.sc.ScanProject(t.Context(), e.folder, "p2")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if d := time.Since(start); d < 1500*time.Millisecond {
+		t.Errorf("a later scan took %v; the entry rate should hold it to about 2 s", d)
 	}
 }

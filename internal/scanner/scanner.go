@@ -34,6 +34,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/hugowetterberg/psync/internal/index"
@@ -49,6 +50,12 @@ const (
 	// DefaultFileRate is how many directory entries per second a scan
 	// visits.
 	DefaultFileRate = 20000
+	// DefaultFirstScanByteRate and DefaultFirstScanFileRate limit the
+	// first scan of a parent folder: zero, unlimited. Nothing of the
+	// folder syncs until that scan is done, so the throttle would only
+	// make the wait longer. The idle I/O class still applies.
+	DefaultFirstScanByteRate = 0
+	DefaultFirstScanFileRate = 0
 	// DefaultDataFileThreshold is how many data files (JSON, XML, YAML,
 	// CSV) a directory may hold directly before it is reported as demoted.
 	DefaultDataFileThreshold = 2000
@@ -82,6 +89,20 @@ func WithFileRate(perSecond int) Option {
 	return func(s *Scanner) { s.files = newLimiter(perSecond, max(1, perSecond/10)) }
 }
 
+// WithFirstScanByteRate sets how many bytes per second the first scan of
+// a parent folder hashes; zero or less means unlimited. Defaults to
+// DefaultFirstScanByteRate.
+func WithFirstScanByteRate(bytesPerSecond int) Option {
+	return func(s *Scanner) { s.first.bytes = newLimiter(bytesPerSecond, hashChunk) }
+}
+
+// WithFirstScanFileRate sets how many directory entries per second the
+// first scan of a parent folder visits; zero or less means unlimited.
+// Defaults to DefaultFirstScanFileRate.
+func WithFirstScanFileRate(perSecond int) Option {
+	return func(s *Scanner) { s.first.files = newLimiter(perSecond, max(1, perSecond/10)) }
+}
+
 // WithIdleIO sets whether scans ask for the idle I/O class. Defaults to
 // true.
 func WithIdleIO(enabled bool) Option {
@@ -108,15 +129,23 @@ func newLimiter(perSecond, minBurst int) *rate.Limiter {
 	return rate.NewLimiter(rate.Limit(perSecond), max(perSecond, minBurst))
 }
 
+// limits are the rate limits a scan is held to, shared by every scan
+// that uses them.
+type limits struct {
+	bytes *rate.Limiter
+	files *rate.Limiter
+}
+
 // Scanner scans projects into the index. Scans run one at a time, so the
 // rate limit holds across all of them, and so do not interleave writes to
 // the same project.
 type Scanner struct {
-	ix            *index.Index
-	rules         *rules.Store
-	logger        *slog.Logger
-	bytes         *rate.Limiter
-	files         *rate.Limiter
+	ix     *index.Index
+	rules  *rules.Store
+	logger *slog.Logger
+	limits
+	// first are the limits of a parent folder's first scan.
+	first         limits
 	idleIO        bool
 	dataThreshold int
 
@@ -126,11 +155,17 @@ type Scanner struct {
 // New returns a scanner writing to ix, with rules from store.
 func New(ix *index.Index, store *rules.Store, opts ...Option) *Scanner {
 	s := Scanner{
-		ix:            ix,
-		rules:         store,
-		logger:        slog.New(slog.DiscardHandler),
-		bytes:         newLimiter(DefaultByteRate, hashChunk),
-		files:         newLimiter(DefaultFileRate, DefaultFileRate/10),
+		ix:     ix,
+		rules:  store,
+		logger: slog.New(slog.DiscardHandler),
+		limits: limits{
+			bytes: newLimiter(DefaultByteRate, hashChunk),
+			files: newLimiter(DefaultFileRate, DefaultFileRate/10),
+		},
+		first: limits{
+			bytes: newLimiter(DefaultFirstScanByteRate, hashChunk),
+			files: newLimiter(DefaultFirstScanFileRate, max(1, DefaultFirstScanFileRate/10)),
+		},
 		idleIO:        true,
 		dataThreshold: DefaultDataFileThreshold,
 		sem:           make(chan struct{}, 1),
@@ -233,11 +268,33 @@ type FolderResult struct {
 	Errors []Problem
 }
 
+// FolderScan tunes ScanFolderWith.
+type FolderScan struct {
+	// First marks the first scan of a parent folder, which is held to
+	// the first-scan rate limits (by default none) rather than the
+	// scanner's.
+	First bool
+	// OnStart, if set, is called with the number of projects about to be
+	// scanned.
+	OnStart func(projects int)
+	// OnProject, if set, is called after each project, with its result
+	// or the error that stopped it.
+	OnProject func(name string, r *Result, err error)
+	// Hashed, if set, is added the bytes hashed as they are read, so
+	// that progress can be followed while a project is scanned.
+	Hashed *atomic.Int64
+}
+
 // ScanFolder scans every project of a parent folder: every immediate child
 // directory, except the reserved .psync, .stfolder and .stversions, and
 // every indexed project that has since disappeared. Files lying directly in
 // the parent folder are not synced and are skipped.
 func (s *Scanner) ScanFolder(ctx context.Context, f index.Folder) (*FolderResult, error) {
+	return s.ScanFolderWith(ctx, f, FolderScan{})
+}
+
+// ScanFolderWith is ScanFolder, tuned by opts.
+func (s *Scanner) ScanFolderWith(ctx context.Context, f index.Folder, opts FolderScan) (*FolderResult, error) {
 	parent, err := os.OpenRoot(f.Path)
 	if err != nil {
 		return nil, fmt.Errorf("open parent folder: %w", err)
@@ -292,10 +349,23 @@ func (s *Scanner) ScanFolder(ctx context.Context, f index.Folder) (*FolderResult
 
 	slices.Sort(names)
 
+	if opts.OnStart != nil {
+		opts.OnStart(len(names))
+	}
+
+	lim := s.limits
+	if opts.First {
+		lim = s.first
+	}
+
 	for _, name := range names {
-		r, err := s.ScanProject(ctx, f, name)
+		r, err := s.scanDir(ctx, f, name, "", lim, opts.Hashed)
 		if ctx.Err() != nil {
 			return &res, ctx.Err()
+		}
+
+		if opts.OnProject != nil {
+			opts.OnProject(name, r, err)
 		}
 
 		if err != nil {
@@ -320,8 +390,12 @@ func (s *Scanner) ScanProject(ctx context.Context, f index.Folder, name string) 
 // being the whole project. Only entries at and under dir are changed, so a
 // watcher can scan a subtree that was created or moved in, and a poller a
 // demoted directory, without walking the rest of the project.
-func (s *Scanner) ScanDir(
-	ctx context.Context, f index.Folder, name, dir string,
+func (s *Scanner) ScanDir(ctx context.Context, f index.Folder, name, dir string) (*Result, error) {
+	return s.scanDir(ctx, f, name, dir, s.limits, nil)
+}
+
+func (s *Scanner) scanDir(
+	ctx context.Context, f index.Folder, name, dir string, lim limits, hashed *atomic.Int64,
 ) (_ *Result, outErr error) {
 	err := pathsafe.CheckProjectName(name)
 	if err != nil {
@@ -372,6 +446,8 @@ func (s *Scanner) ScanDir(
 
 	w := walker{
 		s:       s,
+		lim:     lim,
+		hashed:  hashed,
 		ctx:     ctx,
 		project: project.ID,
 		engine:  engine,
@@ -578,7 +654,10 @@ func IsDataFile(name string) bool {
 }
 
 type walker struct {
-	s       *Scanner
+	s   *Scanner
+	lim limits
+	// hashed, if set, is added the bytes hashed as they are read.
+	hashed  *atomic.Int64
 	ctx     context.Context
 	root    *os.Root
 	project int64
@@ -706,7 +785,7 @@ func (w *walker) visitDir(rel string, demoted bool) error {
 // visit indexes one path whose ancestors are known to be neither ignored
 // nor unsafe.
 func (w *walker) visit(p string, demoted bool) error {
-	err := w.s.files.Wait(w.ctx)
+	err := w.lim.files.Wait(w.ctx)
 	if err != nil {
 		return err
 	}
@@ -908,9 +987,13 @@ func (w *walker) hashOnce(p string, pre fileStat) ([]byte, fileStat, error) {
 	for {
 		got, err := f.Read(w.buf)
 		if got > 0 {
-			werr := w.s.bytes.WaitN(w.ctx, got)
+			werr := w.lim.bytes.WaitN(w.ctx, got)
 			if werr != nil {
 				return nil, pre, werr
+			}
+
+			if w.hashed != nil {
+				w.hashed.Add(int64(got))
 			}
 
 			_, _ = h.Write(w.buf[:got])

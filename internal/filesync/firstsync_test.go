@@ -158,7 +158,7 @@ func TestFirstSyncMergesByHash(t *testing.T) {
 	})
 
 	a := startPeerAt(t, "a", rootA, firstSyncOptions)
-	b := startPeerAt(t, "b", rootB, firstSyncOptions, scanner.WithFileRate(150))
+	b := startPeerAt(t, "b", rootB, firstSyncOptions, scanner.WithFirstScanFileRate(150))
 
 	ready, err := b.Daemon.Sync().FolderReady(t.Context(), folderID)
 	if err != nil {

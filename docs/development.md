@@ -203,7 +203,9 @@ Test upgrades with `db.OpenOptions.Migrations` or
   not run in the idle class while holding the write lock.
 - Tests turn the rate limits off with `scanner.WithByteRate(0)` and
   `scanner.WithFileRate(0)`; `daemon.Options.ScannerOptions` passes them
-  to a daemon.
+  to a daemon. A first scan has its own limits, off by default;
+  `scanner.WithFirstScanByteRate` and `WithFirstScanFileRate` set them, as
+  to make a first scan slow.
 
 ## Activity and watching
 
@@ -287,7 +289,7 @@ on it:
 - The test harness in `harness_test.go` starts peers that share one parent
   folder (`startPeer`), pairs them (`pairAll`), scans and waits for equal
   trees (`converge`), and makes changes neither peer has seen of the other
-  (`diverge`). `startPeerAt` takes scanner options, such as a file rate
+  (`diverge`). `startPeerAt` takes scanner options, such as a first-scan file rate
   that makes the first scan slow, and `convergeExcept` compares the trees
   without the paths it is told to skip. A peer keeps its port across
   restarts, because the others know it by address.

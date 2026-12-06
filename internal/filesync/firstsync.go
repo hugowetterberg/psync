@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/hugowetterberg/psync/internal/index"
+	"github.com/hugowetterberg/psync/internal/scanner"
 )
 
 // A parent folder takes part in sync only once this machine has scanned
@@ -121,8 +122,8 @@ func (e *Engine) startFirstScans() {
 	}
 }
 
-// firstScan indexes a folder completely, under the scanner's rate limits,
-// and then lets it take part in sync.
+// firstScan indexes a folder completely, without the scanner's rate
+// limits but in its I/O class, and then lets it take part in sync.
 func (e *Engine) firstScan(f index.Folder) {
 	defer func() {
 		e.mu.Lock()
@@ -139,7 +140,9 @@ func (e *Engine) firstScan(f index.Folder) {
 		e.opts.BeforeFirstScan(f.FolderID)
 	}
 
-	res, err := e.opts.Scanner.ScanFolder(e.ctx, f)
+	// Without the scanner's rate limits: nothing of the folder syncs
+	// until the scan is done (see scanner.DefaultFirstScanByteRate).
+	res, err := e.opts.Scanner.ScanFolderWith(e.ctx, f, scanner.FolderScan{First: true})
 	if err != nil {
 		// Tried again at the next dial: a folder that is not
 		// prepared, or not mounted, stays out of sync until it is.

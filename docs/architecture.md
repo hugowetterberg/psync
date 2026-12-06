@@ -144,7 +144,10 @@ is at or after the time its index row was written (git's racy-timestamp
 rule, timed by the `.psync/clock` file). It is rate limited (64 MiB/s
 hashed, 20,000 entries/s), and runs on a locked OS thread in the idle I/O
 class, which only the BFQ and mq-deadline schedulers honour; the rate limit
-is the throttle that holds everywhere.
+is the throttle that holds everywhere. The exception is a parent folder's
+first scan, which has no rate limit, since nothing of the folder syncs
+until it is done; it keeps the idle I/O class (see
+[first-sync.md](first-sync.md#the-first-scan)).
 
 In an active project, a **demoted directory** gets no watches and is polled
 every 5 minutes instead: one a demotion rule matches, one that directly

@@ -32,9 +32,15 @@ when you no longer want them.
 ## The first scan
 
 A newly registered folder is scanned completely before it takes part in
-sync, under the scanner's usual rate limits and I/O class. On a large tree
-this takes a while; the daemon logs when the first scan of a folder starts
-and when it is done. Until then:
+sync. Every file is new to the index, so every file is hashed. The scan
+has no rate limit (the scanner's usual 64 MiB/s and 20,000 entries/s do
+not apply), since nothing of the folder syncs until it is done and the
+throttle would only make the wait longer. It still runs in the idle I/O class, which is what keeps an
+unthrottled scan from making the machine sluggish on a disk whose
+scheduler honours the class (BFQ, mq-deadline); on an otherwise quiet disk
+the class costs nothing, and under "none" it has no effect. On a large
+tree the scan still takes a while; the daemon logs when the first scan of
+a folder starts and when it is done. Until then:
 
 - the folder is left out of this machine's hello on every sync stream, so
   no peer sends anything for it;
