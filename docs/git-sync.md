@@ -191,9 +191,9 @@ never removes one.
 ## What is not there yet
 
 - Conflict refs are listed over MCP (`list_conflicts`, see
-  [mcp.md](mcp.md)), and stale locks in `psync status` and over MCP.
-  Unsupported repositories are reachable through `gitsync.Engine` only;
-  the desktop app is a separate piece of work.
+  [mcp.md](mcp.md)), and stale locks in `psync status`, over MCP and in
+  the desktop app. Unsupported repositories are reachable through
+  `gitsync.Engine` only.
 - Negotiation is a single round: the receiver's haves go with its wants.
   Two histories whose common commits are not among the newest two
   thousand of the receiver find none, and the pack then holds the whole history of the

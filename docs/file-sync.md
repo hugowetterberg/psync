@@ -291,9 +291,10 @@ elsewhere in the meantime come back.
 - Opting out and in have commands (see [status.md](status.md)). Conflicts
   are listed and resolved over MCP (see [mcp.md](mcp.md)), through the
   local API's `ConflictService` and with `psync conflict` (see
-  [remote-admin.md](remote-admin.md)). The trash is reachable over MCP
-  and through `filesync.Engine`, not yet through the local API.
-  Restoring from the trash and resolving a conflict write into the tree
+  [remote-admin.md](remote-admin.md)), and in the desktop app. The trash
+  is reachable over MCP, through the local API's `TrashService` and in
+  the desktop app (see [desktop-app.md](desktop-app.md)), but has no
+  command yet. Restoring from the trash and resolving a conflict write into the tree
   without telling the watcher, so those writes count as the user's
   activity.
 - The power-loss tests simulate the loss by damaging files between a

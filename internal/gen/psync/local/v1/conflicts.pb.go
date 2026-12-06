@@ -91,10 +91,12 @@ type Conflict struct {
 	// file.
 	Stored bool `protobuf:"varint,6,opt,name=stored,proto3" json:"stored,omitempty"`
 	// The peers that made the losing and the winning version.
-	LoserPeer     string                 `protobuf:"bytes,7,opt,name=loser_peer,json=loserPeer,proto3" json:"loser_peer,omitempty"`
-	WinnerPeer    string                 `protobuf:"bytes,8,opt,name=winner_peer,json=winnerPeer,proto3" json:"winner_peer,omitempty"`
-	Resolved      bool                   `protobuf:"varint,9,opt,name=resolved,proto3" json:"resolved,omitempty"`
-	Created       *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=created,proto3" json:"created,omitempty"`
+	LoserPeer  string                 `protobuf:"bytes,7,opt,name=loser_peer,json=loserPeer,proto3" json:"loser_peer,omitempty"`
+	WinnerPeer string                 `protobuf:"bytes,8,opt,name=winner_peer,json=winnerPeer,proto3" json:"winner_peer,omitempty"`
+	Resolved   bool                   `protobuf:"varint,9,opt,name=resolved,proto3" json:"resolved,omitempty"`
+	Created    *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=created,proto3" json:"created,omitempty"`
+	// "file", "dir" or "symlink": the kind of the losing version.
+	Kind          string `protobuf:"bytes,11,opt,name=kind,proto3" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -197,6 +199,13 @@ func (x *Conflict) GetCreated() *timestamppb.Timestamp {
 		return x.Created
 	}
 	return nil
+}
+
+func (x *Conflict) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
 }
 
 type ListConflictsRequest struct {
@@ -386,11 +395,235 @@ func (x *ResolveConflictResponse) GetWritten() string {
 	return ""
 }
 
+type GetConflictRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The conflict's ID, or a prefix of it that only it has.
+	Id            string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetConflictRequest) Reset() {
+	*x = GetConflictRequest{}
+	mi := &file_psync_local_v1_conflicts_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetConflictRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetConflictRequest) ProtoMessage() {}
+
+func (x *GetConflictRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_conflicts_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetConflictRequest.ProtoReflect.Descriptor instead.
+func (*GetConflictRequest) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_conflicts_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *GetConflictRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+// ConflictVersion describes one version of a conflicting file.
+type ConflictVersion struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Exists bool                   `protobuf:"varint,1,opt,name=exists,proto3" json:"exists,omitempty"`
+	// "file", "dir", "symlink" or "other".
+	Kind string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Size int64  `protobuf:"varint,3,opt,name=size,proto3" json:"size,omitempty"`
+	// The start of the file looks like something other than text.
+	Binary bool `protobuf:"varint,4,opt,name=binary,proto3" json:"binary,omitempty"`
+	// The BLAKE3 hash, hex encoded, where it is known.
+	Blake3        string `protobuf:"bytes,5,opt,name=blake3,proto3" json:"blake3,omitempty"`
+	SymlinkTarget string `protobuf:"bytes,6,opt,name=symlink_target,json=symlinkTarget,proto3" json:"symlink_target,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConflictVersion) Reset() {
+	*x = ConflictVersion{}
+	mi := &file_psync_local_v1_conflicts_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConflictVersion) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConflictVersion) ProtoMessage() {}
+
+func (x *ConflictVersion) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_conflicts_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConflictVersion.ProtoReflect.Descriptor instead.
+func (*ConflictVersion) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_conflicts_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ConflictVersion) GetExists() bool {
+	if x != nil {
+		return x.Exists
+	}
+	return false
+}
+
+func (x *ConflictVersion) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ConflictVersion) GetSize() int64 {
+	if x != nil {
+		return x.Size
+	}
+	return 0
+}
+
+func (x *ConflictVersion) GetBinary() bool {
+	if x != nil {
+		return x.Binary
+	}
+	return false
+}
+
+func (x *ConflictVersion) GetBlake3() string {
+	if x != nil {
+		return x.Blake3
+	}
+	return ""
+}
+
+func (x *ConflictVersion) GetSymlinkTarget() string {
+	if x != nil {
+		return x.SymlinkTarget
+	}
+	return ""
+}
+
+type GetConflictResponse struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Conflict *Conflict              `protobuf:"bytes,1,opt,name=conflict,proto3" json:"conflict,omitempty"`
+	// The version in place, and the losing version.
+	Current *ConflictVersion `protobuf:"bytes,2,opt,name=current,proto3" json:"current,omitempty"`
+	Loser   *ConflictVersion `protobuf:"bytes,3,opt,name=loser,proto3" json:"loser,omitempty"`
+	// A unified diff from the version in place to the loser. Empty when
+	// either is binary or not a file, or when they are equal.
+	Diff string `protobuf:"bytes,4,opt,name=diff,proto3" json:"diff,omitempty"`
+	// A version was larger than the diff limit, and only its start was
+	// compared.
+	Truncated bool `protobuf:"varint,5,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	// Absolute path of the file in the tree, on the machine that has the
+	// conflict.
+	CurrentPath   string `protobuf:"bytes,6,opt,name=current_path,json=currentPath,proto3" json:"current_path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetConflictResponse) Reset() {
+	*x = GetConflictResponse{}
+	mi := &file_psync_local_v1_conflicts_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetConflictResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetConflictResponse) ProtoMessage() {}
+
+func (x *GetConflictResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_conflicts_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetConflictResponse.ProtoReflect.Descriptor instead.
+func (*GetConflictResponse) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_conflicts_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *GetConflictResponse) GetConflict() *Conflict {
+	if x != nil {
+		return x.Conflict
+	}
+	return nil
+}
+
+func (x *GetConflictResponse) GetCurrent() *ConflictVersion {
+	if x != nil {
+		return x.Current
+	}
+	return nil
+}
+
+func (x *GetConflictResponse) GetLoser() *ConflictVersion {
+	if x != nil {
+		return x.Loser
+	}
+	return nil
+}
+
+func (x *GetConflictResponse) GetDiff() string {
+	if x != nil {
+		return x.Diff
+	}
+	return ""
+}
+
+func (x *GetConflictResponse) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+func (x *GetConflictResponse) GetCurrentPath() string {
+	if x != nil {
+		return x.CurrentPath
+	}
+	return ""
+}
+
 var File_psync_local_v1_conflicts_proto protoreflect.FileDescriptor
 
 const file_psync_local_v1_conflicts_proto_rawDesc = "" +
 	"\n" +
-	"\x1epsync/local/v1/conflicts.proto\x12\x0epsync.local.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa7\x02\n" +
+	"\x1epsync/local/v1/conflicts.proto\x12\x0epsync.local.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xbb\x02\n" +
 	"\bConflict\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tfolder_id\x18\x02 \x01(\tR\bfolderId\x12\x18\n" +
@@ -404,7 +637,8 @@ const file_psync_local_v1_conflicts_proto_rawDesc = "" +
 	"winnerPeer\x12\x1a\n" +
 	"\bresolved\x18\t \x01(\bR\bresolved\x124\n" +
 	"\acreated\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\acreated\"A\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\acreated\x12\x12\n" +
+	"\x04kind\x18\v \x01(\tR\x04kind\"A\n" +
 	"\x14ListConflictsRequest\x12)\n" +
 	"\x10include_resolved\x18\x01 \x01(\bR\x0fincludeResolved\"O\n" +
 	"\x15ListConflictsResponse\x126\n" +
@@ -415,15 +649,32 @@ const file_psync_local_v1_conflicts_proto_rawDesc = "" +
 	"resolution\x18\x02 \x01(\x0e2\".psync.local.v1.ConflictResolutionR\n" +
 	"resolution\"3\n" +
 	"\x17ResolveConflictResponse\x12\x18\n" +
-	"\awritten\x18\x01 \x01(\tR\awritten*\xa9\x01\n" +
+	"\awritten\x18\x01 \x01(\tR\awritten\"$\n" +
+	"\x12GetConflictRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xa8\x01\n" +
+	"\x0fConflictVersion\x12\x16\n" +
+	"\x06exists\x18\x01 \x01(\bR\x06exists\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x12\n" +
+	"\x04size\x18\x03 \x01(\x03R\x04size\x12\x16\n" +
+	"\x06binary\x18\x04 \x01(\bR\x06binary\x12\x16\n" +
+	"\x06blake3\x18\x05 \x01(\tR\x06blake3\x12%\n" +
+	"\x0esymlink_target\x18\x06 \x01(\tR\rsymlinkTarget\"\x92\x02\n" +
+	"\x13GetConflictResponse\x124\n" +
+	"\bconflict\x18\x01 \x01(\v2\x18.psync.local.v1.ConflictR\bconflict\x129\n" +
+	"\acurrent\x18\x02 \x01(\v2\x1f.psync.local.v1.ConflictVersionR\acurrent\x125\n" +
+	"\x05loser\x18\x03 \x01(\v2\x1f.psync.local.v1.ConflictVersionR\x05loser\x12\x12\n" +
+	"\x04diff\x18\x04 \x01(\tR\x04diff\x12\x1c\n" +
+	"\ttruncated\x18\x05 \x01(\bR\ttruncated\x12!\n" +
+	"\fcurrent_path\x18\x06 \x01(\tR\vcurrentPath*\xa9\x01\n" +
 	"\x12ConflictResolution\x12#\n" +
 	"\x1fCONFLICT_RESOLUTION_UNSPECIFIED\x10\x00\x12$\n" +
 	" CONFLICT_RESOLUTION_KEEP_CURRENT\x10\x01\x12%\n" +
 	"!CONFLICT_RESOLUTION_RESTORE_LOSER\x10\x02\x12!\n" +
-	"\x1dCONFLICT_RESOLUTION_KEEP_BOTH\x10\x032\xd3\x01\n" +
+	"\x1dCONFLICT_RESOLUTION_KEEP_BOTH\x10\x032\xab\x02\n" +
 	"\x0fConflictService\x12\\\n" +
 	"\rListConflicts\x12$.psync.local.v1.ListConflictsRequest\x1a%.psync.local.v1.ListConflictsResponse\x12b\n" +
-	"\x0fResolveConflict\x12&.psync.local.v1.ResolveConflictRequest\x1a'.psync.local.v1.ResolveConflictResponseB\xc3\x01\n" +
+	"\x0fResolveConflict\x12&.psync.local.v1.ResolveConflictRequest\x1a'.psync.local.v1.ResolveConflictResponse\x12V\n" +
+	"\vGetConflict\x12\".psync.local.v1.GetConflictRequest\x1a#.psync.local.v1.GetConflictResponseB\xc3\x01\n" +
 	"\x12com.psync.local.v1B\x0eConflictsProtoP\x01ZCgithub.com/hugowetterberg/psync/internal/gen/psync/local/v1;localv1\xa2\x02\x03PLX\xaa\x02\x0ePsync.Local.V1\xca\x02\x0ePsync\\Local\\V1\xe2\x02\x1aPsync\\Local\\V1\\GPBMetadata\xea\x02\x10Psync::Local::V1b\x06proto3"
 
 var (
@@ -439,7 +690,7 @@ func file_psync_local_v1_conflicts_proto_rawDescGZIP() []byte {
 }
 
 var file_psync_local_v1_conflicts_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_psync_local_v1_conflicts_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_psync_local_v1_conflicts_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_psync_local_v1_conflicts_proto_goTypes = []any{
 	(ConflictResolution)(0),         // 0: psync.local.v1.ConflictResolution
 	(*Conflict)(nil),                // 1: psync.local.v1.Conflict
@@ -447,21 +698,29 @@ var file_psync_local_v1_conflicts_proto_goTypes = []any{
 	(*ListConflictsResponse)(nil),   // 3: psync.local.v1.ListConflictsResponse
 	(*ResolveConflictRequest)(nil),  // 4: psync.local.v1.ResolveConflictRequest
 	(*ResolveConflictResponse)(nil), // 5: psync.local.v1.ResolveConflictResponse
-	(*timestamppb.Timestamp)(nil),   // 6: google.protobuf.Timestamp
+	(*GetConflictRequest)(nil),      // 6: psync.local.v1.GetConflictRequest
+	(*ConflictVersion)(nil),         // 7: psync.local.v1.ConflictVersion
+	(*GetConflictResponse)(nil),     // 8: psync.local.v1.GetConflictResponse
+	(*timestamppb.Timestamp)(nil),   // 9: google.protobuf.Timestamp
 }
 var file_psync_local_v1_conflicts_proto_depIdxs = []int32{
-	6, // 0: psync.local.v1.Conflict.created:type_name -> google.protobuf.Timestamp
+	9, // 0: psync.local.v1.Conflict.created:type_name -> google.protobuf.Timestamp
 	1, // 1: psync.local.v1.ListConflictsResponse.conflicts:type_name -> psync.local.v1.Conflict
 	0, // 2: psync.local.v1.ResolveConflictRequest.resolution:type_name -> psync.local.v1.ConflictResolution
-	2, // 3: psync.local.v1.ConflictService.ListConflicts:input_type -> psync.local.v1.ListConflictsRequest
-	4, // 4: psync.local.v1.ConflictService.ResolveConflict:input_type -> psync.local.v1.ResolveConflictRequest
-	3, // 5: psync.local.v1.ConflictService.ListConflicts:output_type -> psync.local.v1.ListConflictsResponse
-	5, // 6: psync.local.v1.ConflictService.ResolveConflict:output_type -> psync.local.v1.ResolveConflictResponse
-	5, // [5:7] is the sub-list for method output_type
-	3, // [3:5] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	1, // 3: psync.local.v1.GetConflictResponse.conflict:type_name -> psync.local.v1.Conflict
+	7, // 4: psync.local.v1.GetConflictResponse.current:type_name -> psync.local.v1.ConflictVersion
+	7, // 5: psync.local.v1.GetConflictResponse.loser:type_name -> psync.local.v1.ConflictVersion
+	2, // 6: psync.local.v1.ConflictService.ListConflicts:input_type -> psync.local.v1.ListConflictsRequest
+	4, // 7: psync.local.v1.ConflictService.ResolveConflict:input_type -> psync.local.v1.ResolveConflictRequest
+	6, // 8: psync.local.v1.ConflictService.GetConflict:input_type -> psync.local.v1.GetConflictRequest
+	3, // 9: psync.local.v1.ConflictService.ListConflicts:output_type -> psync.local.v1.ListConflictsResponse
+	5, // 10: psync.local.v1.ConflictService.ResolveConflict:output_type -> psync.local.v1.ResolveConflictResponse
+	8, // 11: psync.local.v1.ConflictService.GetConflict:output_type -> psync.local.v1.GetConflictResponse
+	9, // [9:12] is the sub-list for method output_type
+	6, // [6:9] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_psync_local_v1_conflicts_proto_init() }
@@ -475,7 +734,7 @@ func file_psync_local_v1_conflicts_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_psync_local_v1_conflicts_proto_rawDesc), len(file_psync_local_v1_conflicts_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   5,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -2,18 +2,14 @@ package mcpserver
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
-	"path"
 	"strings"
 	"time"
 
+	"github.com/hugowetterberg/psync/internal/conflictview"
 	"github.com/hugowetterberg/psync/internal/filesync"
 	"github.com/hugowetterberg/psync/internal/index"
-	"github.com/hugowetterberg/psync/internal/treefs"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -76,14 +72,7 @@ type conflictIn struct {
 }
 
 // Version describes one version of a conflicting file.
-type Version struct {
-	Exists bool   `json:"exists"`
-	Kind   string `json:"kind,omitempty"`
-	Size   int64  `json:"size,omitempty"`
-	Binary bool   `json:"binary,omitempty"`
-	Hash   string `json:"blake3,omitempty"`
-	Target string `json:"symlink_target,omitempty"`
-}
+type Version = conflictview.Version
 
 // ConflictDetail is what show_conflict returns.
 type ConflictDetail struct {
@@ -208,37 +197,15 @@ func (s *Server) showConflict(
 		ConflictInfo: conflictInfo(c, s.peerNames(ctx), s.folderPaths(ctx)),
 	}
 
-	current, curData, curTrunc, err := s.readCurrent(f, c.Project, c.Path)
+	detail, err := conflictview.Read(ctx, s.opts.Sync, f, c, s.opts.MaxDiffBytes)
 	if err != nil {
 		return nil, ConflictDetail{}, err
 	}
 
-	out.Current = current
-
-	var (
-		loserData  []byte
-		loserTrunc bool
-	)
-
-	if c.Stored {
-		out.Loser, loserData, loserTrunc, err = s.readLoser(ctx, c)
-		if err != nil {
-			return nil, ConflictDetail{}, err
-		}
-	} else {
-		out.Loser = Version{Exists: false, Kind: string(c.Kind)}
-		if len(c.LoserHash) > 0 {
-			out.Loser.Hash = hex.EncodeToString(c.LoserHash)
-		}
-	}
-
-	out.Truncated = curTrunc || loserTrunc
-
-	if (current.Kind == string(index.File) || !current.Exists) &&
-		(out.Loser.Kind == string(index.File) || !out.Loser.Exists) &&
-		!current.Binary && !out.Loser.Binary {
-		out.Diff = unifiedDiff("current/"+c.Path, string(curData), "loser/"+c.Path, string(loserData))
-	}
+	out.Current = detail.Current
+	out.Loser = detail.Loser
+	out.Diff = detail.Diff
+	out.Truncated = detail.Truncated
 
 	return nil, out, nil
 }
@@ -359,112 +326,4 @@ func conflictInfo(c filesync.Conflict, names, paths map[string]string) ConflictI
 	}
 
 	return info
-}
-
-// readCurrent reads the version of a file in the tree, without following
-// a symlink anywhere on the way.
-func (s *Server) readCurrent(f index.Folder, project, p string) (Version, []byte, bool, error) {
-	root, err := treefs.Open(f.Path)
-	if err != nil {
-		return Version{}, nil, false, fmt.Errorf("open parent folder: %w", err)
-	}
-
-	defer func() { _ = root.Close() }()
-
-	dirRel, base := path.Split(path.Join(project, p))
-
-	dir, err := root.OpenDir(strings.TrimSuffix(dirRel, "/"), false)
-	if err != nil {
-		// A missing directory, or one replaced by a symlink: there is
-		// no version in place to compare.
-		return Version{}, nil, false, nil //nolint:nilerr // absence is the answer
-	}
-
-	defer func() { _ = dir.Close() }()
-
-	st, err := dir.Lstat(base)
-	if err != nil {
-		return Version{}, nil, false, nil //nolint:nilerr // absence is the answer
-	}
-
-	v := Version{Exists: true, Size: st.Size}
-
-	switch {
-	case st.Mode.IsDir():
-		v.Kind = string(index.Dir)
-
-		return v, nil, false, nil
-	case st.Mode.IsRegular():
-		v.Kind = string(index.File)
-	case st.Mode&fs.ModeSymlink != 0:
-		v.Kind = string(index.Symlink)
-		v.Target, _ = dir.Readlink(base)
-
-		return v, nil, false, nil
-	default:
-		v.Kind = "other"
-
-		return v, nil, false, nil
-	}
-
-	file, err := dir.OpenFile(base)
-	if err != nil {
-		return Version{}, nil, false, fmt.Errorf("open %s: %w", p, err)
-	}
-
-	defer func() { _ = file.Close() }()
-
-	data, trunc, err := s.readLimited(file)
-	if err != nil {
-		return Version{}, nil, false, err
-	}
-
-	v.Binary = isBinary(data)
-
-	return v, data, trunc, nil
-}
-
-// readLoser reads the kept loser of a conflict.
-func (s *Server) readLoser(ctx context.Context, c filesync.Conflict) (Version, []byte, bool, error) {
-	v := Version{Exists: true, Kind: string(c.Kind)}
-	if len(c.LoserHash) > 0 {
-		v.Hash = hex.EncodeToString(c.LoserHash)
-	}
-
-	if c.Kind != index.File {
-		return v, nil, false, nil
-	}
-
-	file, err := s.opts.Sync.ConflictLoser(ctx, c.ID)
-	if err != nil {
-		return Version{}, nil, false, fmt.Errorf("open the loser: %w", err)
-	}
-
-	defer func() { _ = file.Close() }()
-
-	if st, err := file.Stat(); err == nil {
-		v.Size = st.Size()
-	}
-
-	data, trunc, err := s.readLimited(file)
-	if err != nil {
-		return Version{}, nil, false, err
-	}
-
-	v.Binary = isBinary(data)
-
-	return v, data, trunc, nil
-}
-
-func (s *Server) readLimited(r io.Reader) ([]byte, bool, error) {
-	data, err := io.ReadAll(io.LimitReader(r, s.opts.MaxDiffBytes+1))
-	if err != nil {
-		return nil, false, fmt.Errorf("read: %w", err)
-	}
-
-	if int64(len(data)) > s.opts.MaxDiffBytes {
-		return data[:s.opts.MaxDiffBytes], true, nil
-	}
-
-	return data, false, nil
 }

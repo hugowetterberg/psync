@@ -14,6 +14,13 @@ golangci-lint run
 `CGO_ENABLED=0 go build -o /dev/null ./cmd/psync` must keep working: the
 daemon and CLI are pure Go. Only `cmd/psync-app` (the desktop app) may use
 cgo, and nothing under `cmd/psync` may import it or its GUI dependencies.
+`TestNoGUIInDaemon` in `internal/app` checks that `cmd/psync` and
+`internal/app` depend on neither Fyne nor GL.
+
+`go vet ./...` and `go test ./...` compile `cmd/psync-app`, so they need cgo
+and the GL and X11 headers ([desktop-app.md](desktop-app.md) lists them).
+The first compile of Fyne's GL driver takes a few minutes; the build cache
+makes later ones quick.
 
 Two tests are opt-in, because they touch the machine rather than temporary
 directories:
@@ -46,7 +53,8 @@ it.
 ## Layout
 
 - `cmd/psync`: `main` only; it calls `internal/cli`.
-- `cmd/psync-app`: the desktop app, when it arrives.
+- `cmd/psync-app`: the desktop app's `main`: flags, and the Fyne app with
+  its GL driver. See [desktop-app.md](desktop-app.md).
 - `internal/cli`: the command tree (urfave/cli v3). One function per
   command, returning `*cli.Command`, wired into `Command()` in
   alphabetical order. Every command shares the package's namespace, so
@@ -101,6 +109,16 @@ it.
   calls when a grant goes, and the audit log. See
   [remote-admin.md](remote-admin.md).
 - `internal/localapi`: local API service implementations and the client.
+- `internal/conflictview`: reading both versions of a conflict and the
+  unified diff, shared by MCP's `show_conflict` and the local API's
+  `GetConflict`.
+- `internal/app`: the desktop app's logic, without Fyne: sessions on this
+  machine or a peer, each view's operations, the confirmations, telling a
+  daemon that is not running from other failures, and the tray state and
+  its monitor.
+- `internal/appui`: the desktop app's Fyne GUI. It imports Fyne but not
+  `fyne.io/fyne/v2/app` (the GL driver), so its tests run on Fyne's test
+  driver.
 - `internal/mcpserver`: the MCP server on loopback: its tools, the `Host`
   and cross-origin checks, and the conflict diff. See [mcp.md](mcp.md).
 - `internal/logging`: slog setup and the journald handler.
@@ -532,6 +550,30 @@ Instances stop when the test ends, or with `Stop()`.
 - Extend `daemontest` with options as subsystems arrive (listener addresses,
   parent folders, pairing two instances), rather than repeating setup in
   each test.
+
+## Desktop app
+
+[desktop-app.md](desktop-app.md) describes the app. For working on it:
+
+- **Logic goes in `internal/app`, layout in `internal/appui`.** An
+  operation a view offers is a `Session` method, tested in
+  `internal/app` against two daemons, once on the workstation and once on
+  the headless peer through remote admin (`targets` in
+  `harness_test.go`). `appui` only wires widgets to those methods.
+- **Approving a peer and granting admin take an `app.Confirmer`**, which
+  the GUI answers with a dialog. Never pass one that answers by itself
+  outside tests.
+- **Admin is granted only locally**: `Session` refuses `GrantAdmin`,
+  `RevokeAdmin` and the grant flags on a peer with `app.ErrLocalOnly`
+  before calling, and the daemon refuses them too.
+- **Calls to the daemon run off the UI goroutine** (`UI.Go`, `UI.act`),
+  and touch widgets only through `UI.do`, which is `fyne.Do`. Fyne's test
+  driver runs `fyne.Do` on the calling goroutine, so `appui` tests replace
+  `do` with a lock that their own interactions take too (`newUI` and
+  `onUI` in `appui_test.go`), and wait with `UI.Wait()`. Run them with
+  `-race`.
+- A view that needs data the local API lacks gets a new RPC, not a second
+  way to the database: the app talks only to the socket.
 
 ## systemd
 

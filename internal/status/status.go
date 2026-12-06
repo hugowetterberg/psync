@@ -128,6 +128,17 @@ type StaleLock struct {
 
 // Collect gathers the report.
 func (c *Collector) Collect(ctx context.Context) (*Report, error) {
+	return c.collect(ctx, true)
+}
+
+// CollectQuick gathers the report without looking for stale locks, which
+// means walking every repository's .git directory. It is what the desktop
+// app's tray polls.
+func (c *Collector) CollectQuick(ctx context.Context) (*Report, error) {
+	return c.collect(ctx, false)
+}
+
+func (c *Collector) collect(ctx context.Context, withLocks bool) (*Report, error) {
 	rep := Report{PeerNames: map[string]string{c.peers.ID(): c.peers.Name()}}
 
 	peers, err := c.peers.Store().List(ctx)
@@ -166,7 +177,7 @@ func (c *Collector) Collect(ctx context.Context) (*Report, error) {
 	}
 
 	for _, f := range folders {
-		fst, locks, err := c.folder(ctx, f, activities, open)
+		fst, locks, err := c.folder(ctx, f, activities, open, withLocks)
 		if err != nil {
 			return nil, err
 		}
@@ -180,7 +191,7 @@ func (c *Collector) Collect(ctx context.Context) (*Report, error) {
 
 func (c *Collector) folder(
 	ctx context.Context, f index.Folder,
-	activities map[[2]any]activity.ProjectStatus, open map[[2]string]int,
+	activities map[[2]any]activity.ProjectStatus, open map[[2]string]int, withLocks bool,
 ) (FolderStatus, []StaleLock, error) {
 	out := FolderStatus{Folder: f}
 
@@ -224,7 +235,7 @@ func (c *Collector) folder(
 				return out, nil, err
 			}
 
-			if out.Prepared {
+			if out.Prepared && withLocks {
 				locks = append(locks, c.staleLocks(f, p.Name)...)
 			}
 		}

@@ -38,6 +38,9 @@ const (
 	// StatusServiceListHistoryProcedure is the fully-qualified name of the StatusService's ListHistory
 	// RPC.
 	StatusServiceListHistoryProcedure = "/psync.local.v1.StatusService/ListHistory"
+	// StatusServiceGetSyncSummaryProcedure is the fully-qualified name of the StatusService's
+	// GetSyncSummary RPC.
+	StatusServiceGetSyncSummaryProcedure = "/psync.local.v1.StatusService/GetSyncSummary"
 )
 
 // StatusServiceClient is a client for the psync.local.v1.StatusService service.
@@ -48,6 +51,10 @@ type StatusServiceClient interface {
 	// ListHistory lists the changes applied to a project from peers, newest
 	// first, so that it can be seen which peer changed or deleted a path.
 	ListHistory(context.Context, *v1.ListHistoryRequest) (*v1.ListHistoryResponse, error)
+	// GetSyncSummary sums up the sync state in a few numbers, for the
+	// desktop app's tray icon. It is cheap enough to call every few
+	// seconds: unlike GetStatus it does not look for stale locks.
+	GetSyncSummary(context.Context, *v1.GetSyncSummaryRequest) (*v1.GetSyncSummaryResponse, error)
 }
 
 // NewStatusServiceClient constructs a client for the psync.local.v1.StatusService service. By
@@ -73,13 +80,20 @@ func NewStatusServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(statusServiceMethods.ByName("ListHistory")),
 			connect.WithClientOptions(opts...),
 		),
+		getSyncSummary: connect.NewClient[v1.GetSyncSummaryRequest, v1.GetSyncSummaryResponse](
+			httpClient,
+			baseURL+StatusServiceGetSyncSummaryProcedure,
+			connect.WithSchema(statusServiceMethods.ByName("GetSyncSummary")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // statusServiceClient implements StatusServiceClient.
 type statusServiceClient struct {
-	getStatus   *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
-	listHistory *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
+	getStatus      *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
+	listHistory    *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
+	getSyncSummary *connect.Client[v1.GetSyncSummaryRequest, v1.GetSyncSummaryResponse]
 }
 
 // GetStatus calls psync.local.v1.StatusService.GetStatus.
@@ -100,6 +114,15 @@ func (c *statusServiceClient) ListHistory(ctx context.Context, req *v1.ListHisto
 	return nil, err
 }
 
+// GetSyncSummary calls psync.local.v1.StatusService.GetSyncSummary.
+func (c *statusServiceClient) GetSyncSummary(ctx context.Context, req *v1.GetSyncSummaryRequest) (*v1.GetSyncSummaryResponse, error) {
+	response, err := c.getSyncSummary.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // StatusServiceHandler is an implementation of the psync.local.v1.StatusService service.
 type StatusServiceHandler interface {
 	// GetStatus describes this machine, its peers, its parent folders and
@@ -108,6 +131,10 @@ type StatusServiceHandler interface {
 	// ListHistory lists the changes applied to a project from peers, newest
 	// first, so that it can be seen which peer changed or deleted a path.
 	ListHistory(context.Context, *v1.ListHistoryRequest) (*v1.ListHistoryResponse, error)
+	// GetSyncSummary sums up the sync state in a few numbers, for the
+	// desktop app's tray icon. It is cheap enough to call every few
+	// seconds: unlike GetStatus it does not look for stale locks.
+	GetSyncSummary(context.Context, *v1.GetSyncSummaryRequest) (*v1.GetSyncSummaryResponse, error)
 }
 
 // NewStatusServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -129,12 +156,20 @@ func NewStatusServiceHandler(svc StatusServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(statusServiceMethods.ByName("ListHistory")),
 		connect.WithHandlerOptions(opts...),
 	)
+	statusServiceGetSyncSummaryHandler := connect.NewUnaryHandlerSimple(
+		StatusServiceGetSyncSummaryProcedure,
+		svc.GetSyncSummary,
+		connect.WithSchema(statusServiceMethods.ByName("GetSyncSummary")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/psync.local.v1.StatusService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case StatusServiceGetStatusProcedure:
 			statusServiceGetStatusHandler.ServeHTTP(w, r)
 		case StatusServiceListHistoryProcedure:
 			statusServiceListHistoryHandler.ServeHTTP(w, r)
+		case StatusServiceGetSyncSummaryProcedure:
+			statusServiceGetSyncSummaryHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -150,4 +185,8 @@ func (UnimplementedStatusServiceHandler) GetStatus(context.Context, *v1.GetStatu
 
 func (UnimplementedStatusServiceHandler) ListHistory(context.Context, *v1.ListHistoryRequest) (*v1.ListHistoryResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psync.local.v1.StatusService.ListHistory is not implemented"))
+}
+
+func (UnimplementedStatusServiceHandler) GetSyncSummary(context.Context, *v1.GetSyncSummaryRequest) (*v1.GetSyncSummaryResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psync.local.v1.StatusService.GetSyncSummary is not implemented"))
 }

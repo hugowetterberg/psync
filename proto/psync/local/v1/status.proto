@@ -14,6 +14,10 @@ service StatusService {
   // ListHistory lists the changes applied to a project from peers, newest
   // first, so that it can be seen which peer changed or deleted a path.
   rpc ListHistory(ListHistoryRequest) returns (ListHistoryResponse);
+  // GetSyncSummary sums up the sync state in a few numbers, for the
+  // desktop app's tray icon. It is cheap enough to call every few
+  // seconds: unlike GetStatus it does not look for stale locks.
+  rpc GetSyncSummary(GetSyncSummaryRequest) returns (GetSyncSummaryResponse);
 }
 
 message GetStatusRequest {}
@@ -162,4 +166,38 @@ message HistoryEntry {
   string received_from = 8;
   string received_from_name = 9;
   google.protobuf.Timestamp at = 10;
+}
+
+message GetSyncSummaryRequest {}
+
+enum SyncState {
+  SYNC_STATE_UNSPECIFIED = 0;
+  // Every connected peer has every project in place.
+  SYNC_STATE_SYNCED = 1;
+  // A connected peer is behind with a project it shares.
+  SYNC_STATE_SYNCING = 2;
+  // There are unresolved conflicts. Takes precedence over syncing.
+  SYNC_STATE_CONFLICTS = 3;
+}
+
+message GetSyncSummaryResponse {
+  SyncState state = 1;
+  // Unresolved file conflicts.
+  int32 conflicts = 2;
+  // Projects that a connected peer shares and is not in sync with.
+  int32 syncing_projects = 3;
+  // Pairing requests waiting for approval on this machine.
+  int32 pending_peers = 4;
+  // Files over the large-file limit that wait for an approval.
+  int32 pending_large_files = 5;
+  // Paired peers, and how many of them are connected.
+  int32 paired_peers = 6;
+  int32 connected_peers = 7;
+  // Peers whose protocol range does not overlap this machine's.
+  int32 peers_needing_upgrade = 8;
+  // Parent folders without their .psync directory, as when a disk is not
+  // mounted.
+  int32 unprepared_folders = 9;
+  // Directories polled instead of watched, across every project.
+  int32 demoted_directories = 10;
 }

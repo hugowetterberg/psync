@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/hugowetterberg/psync/internal/gen/psync/local/v1/localv1connect"
 	"github.com/hugowetterberg/psync/internal/history"
 	"github.com/hugowetterberg/psync/internal/peering"
+	"github.com/hugowetterberg/psync/internal/rules"
 	"github.com/hugowetterberg/psync/internal/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -23,6 +25,7 @@ type StatusService struct {
 	history *history.Store
 	peers   *peering.Service
 	peer    *PeerService
+	rules   *rules.Store
 }
 
 var _ localv1connect.StatusServiceHandler = (*StatusService)(nil)
@@ -30,10 +33,11 @@ var _ localv1connect.StatusServiceHandler = (*StatusService)(nil)
 // NewStatusService creates the service.
 func NewStatusService(
 	info DaemonInfo, collector *status.Collector, hist *history.Store, peers *peering.Service,
+	ruleStore *rules.Store,
 ) *StatusService {
 	return &StatusService{
 		info: info, status: collector, history: hist, peers: peers,
-		peer: NewPeerService(peers),
+		peer: NewPeerService(peers), rules: ruleStore,
 	}
 }
 
@@ -227,4 +231,87 @@ func opProto(op history.Op) localv1.ChangeOp {
 	}
 
 	return localv1.ChangeOp_CHANGE_OP_UNSPECIFIED
+}
+
+// GetSyncSummary implements localv1connect.StatusServiceHandler.
+func (s *StatusService) GetSyncSummary(
+	ctx context.Context, _ *localv1.GetSyncSummaryRequest,
+) (*localv1.GetSyncSummaryResponse, error) {
+	rep, err := s.status.CollectQuick(ctx)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+
+	pending, err := s.rules.PendingLargeFiles(ctx, "", "")
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+
+	return summarize(rep, len(pending), s.peers.Protocols()), nil
+}
+
+func summarize(rep *status.Report, pendingLarge int, ours peering.ProtocolRange) *localv1.GetSyncSummaryResponse {
+	var res localv1.GetSyncSummaryResponse
+
+	count := func(n int) int32 { return int32(min(n, math.MaxInt32)) } //nolint:gosec // clamped
+
+	res.Conflicts = count(len(rep.Conflicts))
+	res.PendingLargeFiles = count(pendingLarge)
+
+	var pendingPeers, paired, connected, upgrade, syncing, unprepared, demoted int
+
+	for _, p := range rep.Peers {
+		switch p.Peer.State() {
+		case peering.StatePending:
+			pendingPeers++
+		case peering.StatePaired:
+			paired++
+
+			if p.Connected {
+				connected++
+			}
+		case peering.StateRequested:
+		}
+
+		if p.Peer.NeedsUpgrade(ours) {
+			upgrade++
+		}
+	}
+
+	for _, f := range rep.Folders {
+		if !f.Prepared {
+			unprepared++
+		}
+
+		for _, p := range f.Projects {
+			demoted += len(p.Demoted)
+
+			for _, pp := range p.Peers {
+				if pp.Connected && pp.Shares && !pp.InSync {
+					syncing++
+
+					break
+				}
+			}
+		}
+	}
+
+	res.PendingPeers = count(pendingPeers)
+	res.PairedPeers = count(paired)
+	res.ConnectedPeers = count(connected)
+	res.PeersNeedingUpgrade = count(upgrade)
+	res.SyncingProjects = count(syncing)
+	res.UnpreparedFolders = count(unprepared)
+	res.DemotedDirectories = count(demoted)
+
+	switch {
+	case res.Conflicts > 0:
+		res.State = localv1.SyncState_SYNC_STATE_CONFLICTS
+	case res.SyncingProjects > 0:
+		res.State = localv1.SyncState_SYNC_STATE_SYNCING
+	default:
+		res.State = localv1.SyncState_SYNC_STATE_SYNCED
+	}
+
+	return &res
 }

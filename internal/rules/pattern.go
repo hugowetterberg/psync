@@ -205,3 +205,29 @@ func matchSegs(pat, name []string) bool {
 
 	return len(name) == 0
 }
+
+// ExactPattern returns a gitignore-syntax pattern that matches only the
+// path p, relative to the root of its scope. It is how a single large file
+// is approved.
+func ExactPattern(p string) string {
+	var sb strings.Builder
+
+	for _, r := range p {
+		switch r {
+		case '\\', '*', '?', '[', ']':
+			sb.WriteByte('\\')
+		}
+
+		sb.WriteRune(r)
+	}
+
+	out := sb.String()
+
+	// Trailing spaces are dropped unless escaped.
+	if strings.HasSuffix(out, " ") {
+		out = strings.TrimRight(out, " ")
+		out += strings.Repeat("\\ ", len(p)-len(strings.TrimRight(p, " ")))
+	}
+
+	return "/" + out
+}

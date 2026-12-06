@@ -41,6 +41,8 @@ type Clients struct {
 	// file sync's conflicts.
 	Admin     localv1connect.AdminServiceClient
 	Conflicts localv1connect.ConflictServiceClient
+	// Trash serves file sync's trash.
+	Trash localv1connect.TrashServiceClient
 }
 
 // NewClients creates local API clients for the daemon at socketPath.
@@ -81,5 +83,7 @@ func newClients(hc *http.Client) Clients {
 
 		Admin:     localv1connect.NewAdminServiceClient(hc, BaseURL),
 		Conflicts: localv1connect.NewConflictServiceClient(hc, BaseURL),
+
+		Trash: localv1connect.NewTrashServiceClient(hc, BaseURL),
 	}
 }

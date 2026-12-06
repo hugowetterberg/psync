@@ -243,7 +243,7 @@ func (s *Server) approveLargeFile(
 			return nil, RuleInfo{}, errors.New("give a pattern, or a path naming the file to approve")
 		}
 
-		pattern = "/" + escapePattern(loc.Rel)
+		pattern = rules.ExactPattern(loc.Rel)
 	}
 
 	r, err := s.opts.Rules.AddBy(ctx, Actor, rules.Approve,
@@ -253,28 +253,4 @@ func (s *Server) approveLargeFile(
 	}
 
 	return nil, ruleInfo(r, s.peerNames(ctx)), nil
-}
-
-// escapePattern makes a path match only itself as a gitignore pattern.
-func escapePattern(p string) string {
-	var sb strings.Builder
-
-	for _, r := range p {
-		switch r {
-		case '\\', '*', '?', '[', ']':
-			sb.WriteByte('\\')
-		}
-
-		sb.WriteRune(r)
-	}
-
-	out := sb.String()
-
-	// Trailing spaces are dropped unless escaped.
-	if strings.HasSuffix(out, " ") {
-		out = strings.TrimRight(out, " ")
-		out += strings.Repeat("\\ ", len(p)-len(strings.TrimRight(p, " ")))
-	}
-
-	return out
 }

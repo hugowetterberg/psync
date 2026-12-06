@@ -1,4 +1,4 @@
-package mcpserver
+package conflictview
 
 import (
 	"bytes"
@@ -15,9 +15,9 @@ const diffContext = 3
 // replacement.
 const maxEditDistance = 1000
 
-// isBinary reports whether data looks like something other than text: a
+// IsBinary reports whether data looks like something other than text: a
 // NUL byte, or invalid UTF-8, in its first 8 KiB.
-func isBinary(data []byte) bool {
+func IsBinary(data []byte) bool {
 	head := data[:min(len(data), 8<<10)]
 
 	if bytes.IndexByte(head, 0) >= 0 {
@@ -65,9 +65,9 @@ func splitLines(s string) []string {
 	return lines
 }
 
-// unifiedDiff returns a unified diff from old to new, labelled with the
+// UnifiedDiff returns a unified diff from old to new, labelled with the
 // two names. It is empty when the texts are equal.
-func unifiedDiff(oldName, oldText, newName, newText string) string {
+func UnifiedDiff(oldName, oldText, newName, newText string) string {
 	a, b := splitLines(oldText), splitLines(newText)
 	edits := diffLines(a, b)
 

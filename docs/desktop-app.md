@@ -1,0 +1,81 @@
+# The desktop app
+
+`psync-app` is the desktop app: a tray icon showing the sync state, and a
+window for what needs a person's attention. It is a separate binary from
+`psync`, built with cgo and GL (Fyne), so that the daemon stays pure Go and
+an app crash never stops syncing. It only ever talks to its own machine's
+daemon, on the daemon's unix socket, and works on a headless peer through
+that daemon (see [remote-admin.md](remote-admin.md)).
+
+## Building and running
+
+The app needs a C compiler and the GL and X11 development headers
+(on Arch: `mesa libx11 libxcursor libxrandr libxinerama libxi libxxf86vm`;
+on Debian: `libgl1-mesa-dev xorg-dev`).
+
+```
+go install ./cmd/psync-app
+psync-app
+```
+
+It finds the daemon the way the CLI does: `--socket` (`PSYNC_SOCKET`), or
+`$XDG_RUNTIME_DIR/psync/psync.sock`, or `psync.sock` in the state
+directory given with `--state-dir` (`PSYNC_STATE_DIR`). `--remote <id>`
+(`PSYNC_REMOTE`) opens the window on a peer instead of this machine, and
+`--poll-interval` sets how often the tray asks the daemon for its state
+(2 s by default).
+
+Fyne's tray uses StatusNotifierItem on Linux, so stock GNOME needs the
+AppIndicator extension. With a tray, closing the window only hides it; the
+tray menu opens it again, and has Quit.
+
+## The tray
+
+The icon is green when synced, blue while a connected peer is behind with
+a project, red when there are unresolved conflicts, and grey when the
+daemon is not running. The menu lists what needs attention (conflicts,
+pairing requests, large files waiting for an approval, projects syncing,
+peers that need an upgrade, parent folders whose disk is missing) and
+opens the window on the matching tab.
+
+The tray polls the daemon's `StatusService.GetSyncSummary`, which is
+cheap: unlike `GetStatus` it does not look for stale locks. A change shows
+within the poll interval. While the daemon is down the tray keeps polling,
+and recovers when it starts.
+
+## The window
+
+The machine selector at the top switches between this machine and its
+paired peers. A peer that has not granted this machine admin answers
+every view with an error saying so. Every view works the same on a peer,
+except that admin is granted and revoked only on the machine itself.
+
+- **Overview**: the summary, the demoted directories with why each is
+  demoted (a rule, its data files, or the watch limit), and stale locks.
+  psync never removes a lock.
+- **Conflicts**: unresolved conflicts, or all of them, each with both
+  versions and a unified diff from the version in place to the loser.
+  Keep current, Restore loser and Keep both resolve it as
+  `psync conflict resolve` does.
+- **Peers**: every peer, pairing requests first. Accept approves a
+  request, Forget removes a peer, and Grant admin and Revoke admin manage
+  remote admin. Add a peer finds the fingerprint at an address first, and
+  pins it only once approved. Approving a peer and granting admin ask for
+  a click in a dialog, the app's counterpart of the CLI's TTY prompt.
+- **Large files**: files over the limit waiting for an approval. Approve
+  this file approves exactly that path; Approve pattern approves a
+  gitignore-syntax pattern in the file's project.
+- **Rules**: ignore and demotion rules and approvals, in every tier, to
+  add, edit and delete, and below them the rule history, with changes made
+  here (as `app`), over MCP (as `mcp`), from the CLI and by peers. Undo
+  puts a rule back as it was before a change.
+- **Trash**: what peers deleted or overwrote, versions a resolved conflict
+  replaced, and opted-out projects, with Restore.
+
+## Local API
+
+The app uses the same local API as the CLI. Three calls exist for it:
+`ConflictService.GetConflict` (both versions of a conflict and their
+diff), `TrashService` (`ListTrash` and `RestoreTrash`) and
+`StatusService.GetSyncSummary`. Being on the local API, they are also
+served to peers granted admin.

@@ -465,10 +465,11 @@ func (d *Daemon) listen(ctx context.Context) error {
 	ruleSvc := localapi.NewRuleService(d.rules, d.index)
 	statusSvc := localapi.NewStatusService(d.info,
 		status.New(d.index, d.activity, d.sync, d.peers, d.statusOpts),
-		history.NewStore(d.db), d.peers)
+		history.NewStore(d.db), d.peers, d.rules)
 	d.folders = localapi.NewFolderService(d.index, d.scanner, d.activity, d.sync, d.logger)
 	adminSvc := localapi.NewAdminService(d.peers, d.audit)
-	conflictSvc := localapi.NewConflictService(d.sync)
+	conflictSvc := localapi.NewConflictService(d.sync, d.index)
+	trashSvc := localapi.NewTrashService(d.sync, d.index)
 
 	// The local API is mounted twice: on the socket, and as the admin
 	// mount on the peer listener, where peers this machine granted admin
@@ -483,6 +484,7 @@ func (d *Daemon) listen(ctx context.Context) error {
 		mux.Handle(localv1connect.NewFolderServiceHandler(d.folders, opts...))
 		mux.Handle(localv1connect.NewAdminServiceHandler(adminSvc, opts...))
 		mux.Handle(localv1connect.NewConflictServiceHandler(conflictSvc, opts...))
+		mux.Handle(localv1connect.NewTrashServiceHandler(trashSvc, opts...))
 
 		return mux
 	}

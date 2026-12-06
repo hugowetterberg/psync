@@ -43,6 +43,9 @@ the owner out. That includes `--grant-admin` on a remote `peer add` or
 `peer accept`. Approving a peer remotely still asks for confirmation on
 this machine's terminal.
 
+The desktop app does the same when its machine selector names a peer
+(see [desktop-app.md](desktop-app.md)).
+
 Forwarding is a single hop: a machine forwards only calls made on its own
 socket, never calls that arrived from a peer.
 

@@ -39,6 +39,9 @@ const (
 	// ConflictServiceResolveConflictProcedure is the fully-qualified name of the ConflictService's
 	// ResolveConflict RPC.
 	ConflictServiceResolveConflictProcedure = "/psync.local.v1.ConflictService/ResolveConflict"
+	// ConflictServiceGetConflictProcedure is the fully-qualified name of the ConflictService's
+	// GetConflict RPC.
+	ConflictServiceGetConflictProcedure = "/psync.local.v1.ConflictService/GetConflict"
 )
 
 // ConflictServiceClient is a client for the psync.local.v1.ConflictService service.
@@ -47,6 +50,9 @@ type ConflictServiceClient interface {
 	ListConflicts(context.Context, *v1.ListConflictsRequest) (*v1.ListConflictsResponse, error)
 	// ResolveConflict resolves one conflict.
 	ResolveConflict(context.Context, *v1.ResolveConflictRequest) (*v1.ResolveConflictResponse, error)
+	// GetConflict shows a conflict: both versions of the file, and a
+	// unified diff from the version in place to the loser.
+	GetConflict(context.Context, *v1.GetConflictRequest) (*v1.GetConflictResponse, error)
 }
 
 // NewConflictServiceClient constructs a client for the psync.local.v1.ConflictService service. By
@@ -72,6 +78,12 @@ func NewConflictServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(conflictServiceMethods.ByName("ResolveConflict")),
 			connect.WithClientOptions(opts...),
 		),
+		getConflict: connect.NewClient[v1.GetConflictRequest, v1.GetConflictResponse](
+			httpClient,
+			baseURL+ConflictServiceGetConflictProcedure,
+			connect.WithSchema(conflictServiceMethods.ByName("GetConflict")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -79,6 +91,7 @@ func NewConflictServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 type conflictServiceClient struct {
 	listConflicts   *connect.Client[v1.ListConflictsRequest, v1.ListConflictsResponse]
 	resolveConflict *connect.Client[v1.ResolveConflictRequest, v1.ResolveConflictResponse]
+	getConflict     *connect.Client[v1.GetConflictRequest, v1.GetConflictResponse]
 }
 
 // ListConflicts calls psync.local.v1.ConflictService.ListConflicts.
@@ -99,12 +112,24 @@ func (c *conflictServiceClient) ResolveConflict(ctx context.Context, req *v1.Res
 	return nil, err
 }
 
+// GetConflict calls psync.local.v1.ConflictService.GetConflict.
+func (c *conflictServiceClient) GetConflict(ctx context.Context, req *v1.GetConflictRequest) (*v1.GetConflictResponse, error) {
+	response, err := c.getConflict.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // ConflictServiceHandler is an implementation of the psync.local.v1.ConflictService service.
 type ConflictServiceHandler interface {
 	// ListConflicts lists conflicts, oldest first.
 	ListConflicts(context.Context, *v1.ListConflictsRequest) (*v1.ListConflictsResponse, error)
 	// ResolveConflict resolves one conflict.
 	ResolveConflict(context.Context, *v1.ResolveConflictRequest) (*v1.ResolveConflictResponse, error)
+	// GetConflict shows a conflict: both versions of the file, and a
+	// unified diff from the version in place to the loser.
+	GetConflict(context.Context, *v1.GetConflictRequest) (*v1.GetConflictResponse, error)
 }
 
 // NewConflictServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -126,12 +151,20 @@ func NewConflictServiceHandler(svc ConflictServiceHandler, opts ...connect.Handl
 		connect.WithSchema(conflictServiceMethods.ByName("ResolveConflict")),
 		connect.WithHandlerOptions(opts...),
 	)
+	conflictServiceGetConflictHandler := connect.NewUnaryHandlerSimple(
+		ConflictServiceGetConflictProcedure,
+		svc.GetConflict,
+		connect.WithSchema(conflictServiceMethods.ByName("GetConflict")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/psync.local.v1.ConflictService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ConflictServiceListConflictsProcedure:
 			conflictServiceListConflictsHandler.ServeHTTP(w, r)
 		case ConflictServiceResolveConflictProcedure:
 			conflictServiceResolveConflictHandler.ServeHTTP(w, r)
+		case ConflictServiceGetConflictProcedure:
+			conflictServiceGetConflictHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -147,4 +180,8 @@ func (UnimplementedConflictServiceHandler) ListConflicts(context.Context, *v1.Li
 
 func (UnimplementedConflictServiceHandler) ResolveConflict(context.Context, *v1.ResolveConflictRequest) (*v1.ResolveConflictResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psync.local.v1.ConflictService.ResolveConflict is not implemented"))
+}
+
+func (UnimplementedConflictServiceHandler) GetConflict(context.Context, *v1.GetConflictRequest) (*v1.GetConflictResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psync.local.v1.ConflictService.GetConflict is not implemented"))
 }
