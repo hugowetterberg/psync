@@ -49,6 +49,16 @@ fit together.
 | a systemd user manager | running the daemon as a unit | run `psync daemon` some other way; it logs to stderr |
 | a C compiler and the GL, X11 and Wayland headers | building `psync-app` only | the daemon and CLI need none of it |
 
+## Quick install
+
+From a checkout, `scripts/linux-install.sh` does everything below: it
+builds `psync` and `psync-app`, writes and enables the user unit, and
+(re)starts the daemon and the app. Run it again after pulling to upgrade.
+`--no-app` skips the desktop app and `--linger` enables lingering for a
+headless machine. It needs no root and leaves the firewall alone.
+
+The rest of this section and the next do the same by hand.
+
 ## Installing the daemon
 
 From a checkout:
