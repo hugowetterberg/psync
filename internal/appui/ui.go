@@ -59,6 +59,8 @@ type UI struct {
 	tabs    *container.AppTabs
 
 	overview  *overviewView
+	folders   *foldersView
+	projects  *projectsView
 	conflicts *conflictsView
 	peers     *peersView
 	large     *largeView
@@ -77,12 +79,14 @@ func New(ctx context.Context, a fyne.App, b *app.Backend) *UI {
 	u.Window.Resize(fyne.NewSize(1000, 680))
 
 	u.overview = newOverviewView(&u)
+	u.folders = newFoldersView(&u)
+	u.projects = newProjectsView(&u)
 	u.conflicts = newConflictsView(&u)
 	u.peers = newPeersView(&u)
 	u.large = newLargeView(&u)
 	u.rules = newRulesView(&u)
 	u.trash = newTrashView(&u)
-	u.views = []view{u.overview, u.conflicts, u.peers, u.large, u.rules, u.trash}
+	u.views = []view{u.overview, u.folders, u.projects, u.conflicts, u.peers, u.large, u.rules, u.trash}
 
 	items := make([]*container.TabItem, 0, len(u.views))
 	for _, v := range u.views {
@@ -297,7 +301,12 @@ func (u *UI) dialogConfirm(ctx context.Context, c app.Confirmation) bool {
 
 	u.do(func() {
 		d := dialog.NewConfirm(c.Title, c.Message, func(ok bool) { answer <- ok }, u.Window)
-		d.SetConfirmText("Approve")
+		action := c.Action
+		if action == "" {
+			action = "Approve"
+		}
+
+		d.SetConfirmText(action)
 		d.SetDismissText("Cancel")
 		d.Show()
 	})

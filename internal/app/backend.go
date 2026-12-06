@@ -126,11 +126,14 @@ func Describe(err error) string {
 }
 
 // Confirmation is what the user is asked before an operation the design
-// guards with an interactive confirmation: approving a peer and granting
-// admin. An agent cannot click, which is the point.
+// guards with an interactive confirmation: approving a peer, granting
+// admin, and opting out of a project, which moves its local copy to the
+// trash. An agent cannot click, which is the point.
 type Confirmation struct {
 	Title   string
 	Message string
+	// Action labels the button that agrees; "Approve" when empty.
+	Action string
 }
 
 // Confirmer asks the user, and reports whether they agreed. The GUI shows

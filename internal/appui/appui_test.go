@@ -2,7 +2,10 @@ package appui
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -335,6 +338,34 @@ func TestDialogConfirm(t *testing.T) {
 		}
 	}
 
+	// The agreeing button says what it does, when the confirmation names
+	// it.
+	answer := make(chan bool, 1)
+
+	go func() {
+		answer <- u.Confirm(t.Context(), app.Confirmation{
+			Title: "Opt out of proj", Message: "moved to the trash", Action: "Opt out",
+		})
+	}()
+
+	var b *widget.Button
+
+	eventually(t, "the opt-out dialog shows", func() bool {
+		onUI(func() {
+			if top := u.Window.Canvas().Overlays().Top(); top != nil {
+				b = findButtonIn(top, "Opt out")
+			}
+		})
+
+		return b != nil
+	})
+
+	onUI(func() { test.Tap(b) })
+
+	if !<-answer {
+		t.Error("Opt out did not agree")
+	}
+
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
@@ -429,6 +460,46 @@ func TestTray(t *testing.T) {
 	})
 }
 
+// TestTrayMenuTabs: each line of the tray menu opens the tab that deals
+// with it.
+func TestTrayMenuTabs(t *testing.T) {
+	tray := app.TrayOf(&localv1.GetSyncSummaryResponse{
+		Conflicts: 1, PendingPeers: 1, PendingLargeFiles: 1, SyncingProjects: 2, UnpreparedFolders: 1,
+		FirstScanFolders: 1,
+	}, nil)
+
+	var opened string
+
+	menu := TrayMenu(tray, func(tab string) { opened = tab })
+
+	want := map[string]string{
+		"1 conflict":                        TabConflicts,
+		"1 pairing request":                 TabPeers,
+		"1 large file waiting for approval": TabLarge,
+		"2 projects syncing":                TabProjects,
+		"1 parent folder missing":           TabProjects,
+		"1 parent folder in its first scan": TabProjects,
+	}
+
+	for _, it := range menu.Items {
+		tab, ok := want[it.Label]
+		if !ok {
+			continue
+		}
+
+		delete(want, it.Label)
+		it.Action()
+
+		if opened != tab {
+			t.Errorf("%q opens %q, want %q", it.Label, opened, tab)
+		}
+	}
+
+	if len(want) != 0 {
+		t.Errorf("missing lines %v in %v", want, tray.Lines())
+	}
+}
+
 func TestTrayIcons(t *testing.T) {
 	seen := map[string]bool{}
 
@@ -478,4 +549,217 @@ func findButtonIn(o fyne.CanvasObject, text string) *widget.Button {
 	}
 
 	return nil
+}
+
+// TestFolderViews drives the folder and project views: adding a folder
+// on the workstation, a refusal shown in the window, joining it on the
+// headless peer through remote admin, and the peer's projects with the
+// workstation's state, opting out after a confirmation and back in.
+func TestFolderViews(t *testing.T) {
+	w, h := desk(t)
+	u, onUI := newUI(t, w.Config.SocketPath)
+
+	var asked []app.Confirmation
+
+	answer := false
+	u.Confirm = func(_ context.Context, c app.Confirmation) bool {
+		asked = append(asked, c)
+
+		return answer
+	}
+
+	message := func() string { return read(onUI, func() string { return u.message.Text }) }
+
+	u.Refresh()
+	show(u, onUI, TabFolders)
+
+	if read(onUI, u.folders.addChoose.Disabled) {
+		t.Error("the folder dialog is not offered on this machine")
+	}
+
+	// A refusal from the daemon is shown.
+	st := filepath.Join(t.TempDir(), "syncthing")
+	must(t, os.MkdirAll(filepath.Join(st, ".stfolder"), 0o755))
+
+	onUI(func() { u.folders.addPath.SetText(st) })
+	tap(t, u, onUI, u.folders.add)
+
+	if m := message(); !strings.Contains(m, "syncthing still manages the folder") {
+		t.Errorf("message after adding a Syncthing folder = %q", m)
+	}
+
+	// Adding a folder with a project in it.
+	root := filepath.Join(t.TempDir(), "work")
+	must(t, os.MkdirAll(filepath.Join(root, "proj"), 0o755))
+	must(t, os.WriteFile(filepath.Join(root, "proj", "a.txt"), []byte("a"), 0o644))
+
+	onUI(func() { u.folders.addPath.SetText(root) })
+	tap(t, u, onUI, u.folders.add)
+
+	if m := message(); m != "" {
+		t.Fatalf("message after adding: %s", m)
+	}
+
+	folders, err := w.Client.Folders.ListFolders(t.Context(), &localv1.ListFoldersRequest{})
+	must(t, err)
+
+	if len(folders.GetFolders()) != 1 {
+		t.Fatalf("workstation folders = %v", folders.GetFolders())
+	}
+
+	id := folders.GetFolders()[0].GetFolderId()
+
+	if r := read(onUI, func() string { return u.folders.result.Text }); !strings.Contains(r, id) {
+		t.Errorf("result = %q", r)
+	}
+
+	if n := read(onUI, u.folders.list.Len); n != 1 {
+		t.Errorf("%d folders listed", n)
+	}
+
+	// On the headless peer, the workstation's folder is offered for
+	// joining, and the path is typed.
+	headless := selectable(t, u, onUI, "headless (")
+
+	onUI(func() { u.machine.SetSelected(headless) })
+	u.Wait()
+
+	if u.Target() != app.Target(h.ID()) {
+		t.Fatalf("target = %s", u.Target())
+	}
+
+	if !read(onUI, u.folders.addChoose.Disabled) || !read(onUI, u.folders.joinChoose.Disabled) {
+		t.Error("the folder dialog is offered on a peer")
+	}
+
+	tap(t, u, onUI, u.folders.lookup)
+
+	var line string
+
+	onUI(func() {
+		for _, o := range u.folders.shared.Options {
+			if strings.HasPrefix(o, id+" — "+root+" on This machine") {
+				line = o
+			}
+		}
+	})
+
+	if line == "" {
+		t.Fatalf("shared folders = %q", read(onUI, func() []string { return u.folders.shared.Options }))
+	}
+
+	onUI(func() { u.folders.shared.SetSelected(line) })
+
+	if got := read(onUI, func() string { return u.folders.joinID.Text }); got != id {
+		t.Fatalf("join ID = %q", got)
+	}
+
+	there := filepath.Join(t.TempDir(), "there")
+
+	onUI(func() { u.folders.joinPath.SetText(there) })
+	tap(t, u, onUI, u.folders.join)
+
+	if m := message(); m != "" {
+		t.Fatalf("message after joining: %s", m)
+	}
+
+	folders, err = h.Client.Folders.ListFolders(t.Context(), &localv1.ListFoldersRequest{})
+	must(t, err)
+
+	if len(folders.GetFolders()) != 1 || folders.GetFolders()[0].GetFolderId() != id {
+		t.Fatalf("headless folders = %v", folders.GetFolders())
+	}
+
+	// The headless peer's projects, with the workstation's state.
+	show(u, onUI, TabProjects)
+
+	row := func() int {
+		for i := range u.projects.Len() {
+			if u.projects.Cell(i, 1) == "proj" {
+				return i
+			}
+		}
+
+		return -1
+	}
+
+	eventually(t, "the project is in sync with the workstation", func() bool {
+		u.Refresh()
+
+		return read(onUI, func() bool {
+			i := row()
+
+			return i >= 0 && u.projects.Cell(i, 5) == "workstation (in sync)" &&
+				u.projects.Cell(i, 0) == there && u.projects.Cell(i, 6) == "0"
+		})
+	})
+
+	onUI(func() { u.projects.table.Select(widget.TableCellID{Row: row(), Col: 0}) })
+
+	if read(onUI, u.projects.optOut.Disabled) || !read(onUI, u.projects.optIn.Disabled) {
+		t.Fatal("opting out is not offered for a synced project")
+	}
+
+	// Declined: nothing moves.
+	tap(t, u, onUI, u.projects.optOut)
+
+	if len(asked) != 1 || !strings.Contains(asked[0].Message, "trash") || asked[0].Action != "Opt out" {
+		t.Fatalf("asked %+v", asked)
+	}
+
+	if _, err := os.Stat(filepath.Join(there, "proj", "a.txt")); err != nil {
+		t.Fatalf("declining moved the project: %v", err)
+	}
+
+	answer = true
+
+	tap(t, u, onUI, u.projects.optOut)
+
+	if _, err := os.Stat(filepath.Join(there, "proj")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the project is still there after opting out: %v", err)
+	}
+
+	if s := read(onUI, func() string { return u.projects.Cell(row(), 2) }); s != "opted out" {
+		t.Errorf("state after opting out = %q (%s)", s, message())
+	}
+
+	if read(onUI, u.projects.optIn.Disabled) {
+		t.Fatal("opting in is not offered for an opted-out project")
+	}
+
+	tap(t, u, onUI, u.projects.optIn)
+
+	if _, err := os.Stat(filepath.Join(there, "proj", "a.txt")); err != nil {
+		t.Errorf("not restored after opting in: %v", err)
+	}
+
+	if s := read(onUI, func() string { return u.projects.Cell(row(), 2) }); s == "opted out" {
+		t.Error("still opted out after opting in")
+	}
+}
+
+// selectable waits until the machine selector offers a connected
+// machine whose label starts with prefix, and returns its label.
+func selectable(t *testing.T, u *UI, onUI func(func()), prefix string) string {
+	t.Helper()
+
+	label := ""
+
+	eventually(t, "the selector offers "+prefix, func() bool {
+		u.Refresh()
+
+		label = read(onUI, func() string {
+			for _, o := range u.machine.Options {
+				if strings.HasPrefix(o, prefix) && !strings.HasSuffix(o, ", offline") {
+					return o
+				}
+			}
+
+			return ""
+		})
+
+		return label != ""
+	})
+
+	return label
 }

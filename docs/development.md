@@ -518,8 +518,8 @@ Instances stop when the test ends, or with `Stop()`.
   `internal/app` against two daemons, once on the workstation and once on
   the headless peer through remote admin (`targets` in
   `harness_test.go`). `appui` only wires widgets to those methods.
-- **Approving a peer and granting admin take an `app.Confirmer`**, which
-  the GUI answers with a dialog. Never pass one that answers by itself
+- **Approving a peer, granting admin and opting out of a project take an
+  `app.Confirmer`**, which the GUI answers with a dialog. Never pass one that answers by itself
   outside tests.
 - **Admin is granted only locally**: `Session` refuses `GrantAdmin`,
   `RevokeAdmin` and the grant flags on a peer with `app.ErrLocalOnly`

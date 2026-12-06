@@ -61,6 +61,25 @@ except that admin is granted and revoked only on the machine itself.
 - **Overview**: the summary, the demoted directories with why each is
   demoted (a rule, its data files, or the watch limit), and stale locks.
   psync never removes a lock.
+- **Folders**: the parent folders, each with the ID the other machines
+  join it with. Add makes a directory a new parent folder, as
+  `psync folder add` does; Join makes a directory the machine's copy of a
+  folder other machines have, as `psync folder join` does, creating it if
+  needed. Look up offers the folders that this machine and the peers that
+  granted it admin have and the selected machine lacks; a folder only on
+  a peer that has not granted admin is joined by typing its ID, which
+  `psync folder list` shows there. Each lookup is a remote admin call on
+  those peers, so it is made only on a click. On this machine Choose…
+  opens a folder dialog; on a peer the path is typed, and is a path on
+  the peer. The daemon's refusals, such as a directory Syncthing still
+  manages, show under the tabs.
+- **Projects**: every project of every parent folder, with the columns of
+  `psync status`: the activity state, how long it has been in it, when a
+  resting project is next scanned, how far each peer is with it, and its
+  unresolved conflicts. Opt out moves the machine's copy to the trash and
+  stops syncing it, after a click in a dialog saying so; the peers keep
+  theirs. Opt in takes part again, restoring the copy from the trash
+  within 30 days.
 - **Conflicts**: unresolved conflicts, or all of them, each with both
   versions and a unified diff from the version in place to the loser.
   Keep current, Restore loser and Keep both resolve it as

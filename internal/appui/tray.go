@@ -51,6 +51,8 @@ func TrayMenu(t app.Tray, open func(tab string)) *fyne.Menu {
 			tab = TabPeers
 		case strings.Contains(line, "large file"):
 			tab = TabLarge
+		case strings.Contains(line, "syncing"), strings.Contains(line, "folder"):
+			tab = TabProjects
 		}
 
 		items = append(items, fyne.NewMenuItem(line, func() { open(tab) }))
