@@ -23,7 +23,10 @@ import (
 	"github.com/hugowetterberg/psync/internal/config"
 	"github.com/hugowetterberg/psync/internal/db"
 	"github.com/hugowetterberg/psync/internal/gen/psync/local/v1/localv1connect"
+	"github.com/hugowetterberg/psync/internal/index"
 	"github.com/hugowetterberg/psync/internal/localapi"
+	"github.com/hugowetterberg/psync/internal/rules"
+	"github.com/hugowetterberg/psync/internal/scanner"
 	"github.com/hugowetterberg/psync/internal/version"
 	"golang.org/x/sys/unix"
 )
@@ -39,6 +42,8 @@ type Options struct {
 	Logger *slog.Logger
 	// Migrations replaces the embedded schema migrations, for tests.
 	Migrations fs.FS
+	// ScannerOptions configure the scanner, such as its rate limits.
+	ScannerOptions []scanner.Option
 }
 
 // Daemon is an opened psync daemon, ready to serve.
@@ -51,6 +56,10 @@ type Daemon struct {
 	listener net.Listener
 	server   *http.Server
 	info     localapi.DaemonInfo
+
+	index   *index.Index
+	rules   *rules.Store
+	scanner *scanner.Scanner
 
 	closeOnce sync.Once
 	closeErr  error
@@ -110,6 +119,10 @@ func Open(ctx context.Context, opts Options) (_ *Daemon, outErr error) {
 	}
 
 	d.db = conn
+	d.index = index.New(conn)
+	d.rules = rules.NewStore(conn)
+	d.scanner = scanner.New(d.index, d.rules,
+		append([]scanner.Option{scanner.WithLogger(logger)}, opts.ScannerOptions...)...)
 
 	d.info = localapi.DaemonInfo{
 		Version:       version.Get(),
@@ -232,6 +245,21 @@ func (d *Daemon) listen(ctx context.Context) error {
 // DB is the state database.
 func (d *Daemon) DB() *sql.DB {
 	return d.db
+}
+
+// Index is the local index of parent folders, projects and their entries.
+func (d *Daemon) Index() *index.Index {
+	return d.index
+}
+
+// Rules is the store of ignore and demotion rules.
+func (d *Daemon) Rules() *rules.Store {
+	return d.rules
+}
+
+// Scanner runs the cheap scan that keeps the index up to date.
+func (d *Daemon) Scanner() *scanner.Scanner {
+	return d.scanner
 }
 
 // Config is the daemon's resolved configuration.

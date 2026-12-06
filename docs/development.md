@@ -20,6 +20,12 @@ directories:
 
 - `PSYNC_TEST_JOURNAL=1 go test ./internal/logging` writes an entry to the
   real journald and reads it back with `journalctl`.
+- `PSYNC_TEST_TREE=<dir> go test ./internal/scanner -run TestRealTree`
+  scans a copy of a real parent folder, such as part of `~/Projects`
+  copied with `cp -a`. It checks the index against an independent walk,
+  that a rescan hashes nothing, and that edits are found. It creates
+  `.psync` in the copy and a scratch file in one project, so never point it
+  at the original.
 - `PSYNC_TEST_SYSTEMD=1 go test ./cmd/psync` builds the binary, installs a
   uniquely named copy of the shipped user unit in
   `$XDG_RUNTIME_DIR/systemd/user`, and checks that the daemon starts under
@@ -36,6 +42,13 @@ directories:
 - `internal/daemon`: the daemon's lifecycle. Subsystems hang off `Daemon`
   and are started in `Open` and stopped in `Close`.
 - `internal/db`: the SQLite database and its migrations.
+- `internal/index`: the local index of parent folders, projects and their
+  entries (files, directories, symlinks, tombstones).
+- `internal/pathsafe`: validation of every path read from a tree or
+  received from a peer, and the case/normalisation fold key.
+- `internal/rules`: the gitignore-syntax rule engine for ignore and
+  demotion rules, the built-in defaults layer and the three database tiers.
+- `internal/scanner`: the cheap scan, which keeps the index up to date.
 - `internal/localapi`: local API service implementations and the client.
 - `internal/logging`: slog setup and the journald handler.
 - `internal/systemd`: the user unit and `sd_notify`.
@@ -130,6 +143,31 @@ it has been merged; add a new one.
 
 Test upgrades with `db.OpenOptions.Migrations` or
 `daemontest.WithMigrations`, passing a `fstest.MapFS`.
+
+## Index and scanning
+
+- Tree I/O goes through `os.Root`, never through plain paths, and every
+  name read from a tree passes `pathsafe` before it is indexed or used.
+  Symlinks are never followed, not even as the ancestors of a subtree scan.
+- A scan only runs on a parent folder whose `.psync` directory exists
+  (`scanner.PrepareFolder` creates it). Without it the scan is refused
+  with `scanner.ErrFolderNotPrepared`, so an unmounted disk never turns
+  into tombstones. For the same reason, a directory that cannot be read
+  keeps its index entries.
+- An entry's `seq` changes only when its content, kind or existence does.
+  A stat-only change rewrites the row and keeps the `seq`, so later
+  replication can follow `seq` without seeing touched files.
+- A path a rule newly ignores is untracked (its row removed, no
+  tombstone); a path that went away gets a tombstone.
+- `indexed_ns` comes from the filesystem's clock: the scan writes
+  `<parent>/.psync/clock` and uses its mtime, as git uses the index file's
+  mtime for the racy-timestamp rule.
+- Scans run one at a time per `Scanner`, on a locked OS thread in the idle
+  I/O class. Database writes are handed to another goroutine, so they do
+  not run in the idle class while holding the write lock.
+- Tests turn the rate limits off with `scanner.WithByteRate(0)` and
+  `scanner.WithFileRate(0)`; `daemon.Options.ScannerOptions` passes them
+  to a daemon.
 
 ## Protobuf and Connect
 
