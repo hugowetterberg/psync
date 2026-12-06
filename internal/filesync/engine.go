@@ -40,6 +40,9 @@ const (
 	DefaultDialInterval   = 15 * time.Second
 	DefaultFetchTimeout   = time.Minute
 	DefaultTrashRetention = 30 * 24 * time.Hour
+	// DefaultFirstScanProgress is how often a running first scan logs
+	// its progress.
+	DefaultFirstScanProgress = 30 * time.Second
 	maintenanceInterval   = time.Hour
 )
 
@@ -90,6 +93,9 @@ type Options struct {
 	Chunking ChunkParams
 	// TrashRetention is how long the trash keeps an item.
 	TrashRetention time.Duration
+	// FirstScanProgress is how often a running first scan logs its
+	// progress.
+	FirstScanProgress time.Duration
 }
 
 // Stats counts what the engine has transferred since it started.
@@ -172,6 +178,10 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 
 	if opts.FetchTimeout <= 0 {
 		opts.FetchTimeout = DefaultFetchTimeout
+	}
+
+	if opts.FirstScanProgress <= 0 {
+		opts.FirstScanProgress = DefaultFirstScanProgress
 	}
 
 	if opts.SmallFileLimit <= 0 {

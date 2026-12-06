@@ -35,12 +35,24 @@ A newly registered folder is scanned completely before it takes part in
 sync. Every file is new to the index, so every file is hashed. The scan
 has no rate limit (the scanner's usual 64 MiB/s and 20,000 entries/s do
 not apply), since nothing of the folder syncs until it is done and the
-throttle would only make the wait longer. It still runs in the idle I/O class, which is what keeps an
-unthrottled scan from making the machine sluggish on a disk whose
-scheduler honours the class (BFQ, mq-deadline); on an otherwise quiet disk
-the class costs nothing, and under "none" it has no effect. On a large
-tree the scan still takes a while; the daemon logs when the first scan of
-a folder starts and when it is done. Until then:
+throttle would only make the wait longer. It still runs in the idle I/O
+class, which is what keeps an unthrottled scan from making the machine
+sluggish on a disk whose scheduler honours the class (BFQ, mq-deadline);
+on an otherwise quiet disk the class costs nothing, and under "none" it
+has no effect. On a large tree the scan still takes a while. The daemon logs it at info level, with
+the attributes as journal fields:
+
+- when the scan starts, and when it is done (`hashed_bytes`, `duration`);
+- `first scan of a project done` for every project, with `project`,
+  `files` (hashed), `entries` (visited), `hashed_bytes` and `duration`;
+- `first scan of a parent folder in progress` every 30 seconds
+  (`filesync.Options.FirstScanProgress`), with `projects_done`,
+  `projects`, `hashed_bytes`, `rate` and `duration`.
+
+So `journalctl --user -u psync FOLDER_ID=<id>` shows where a slow first
+scan spends its time: a rate well below what the disk can read points at
+I/O contention, which the idle I/O class yields to. Until the scan is
+done:
 
 - the folder is left out of this machine's hello on every sync stream, so
   no peer sends anything for it;
@@ -123,6 +135,11 @@ index arrives long before its first scan is done.
 `filesync.Options.BeforeFirstScan`, and check what the status, the sync
 summary and the in-sync check report on both machines while it runs and
 after.
+
+`TestFirstScanIsNotThrottled` and `TestFirstScanIsNotThrottledByEntries`
+in `internal/scanner` check that a first scan ignores the scanner's rate
+limits and a later scan does not; `TestFirstScanLogsProgress` in
+`internal/filesync` checks the progress lines.
 
 `PSYNC_TEST_FIRST_SYNC_TREE=<dir> go test ./internal/filesync -run
 TestFirstSyncRealTree` does the same with two copies of a real parent

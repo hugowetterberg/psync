@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/hugowetterberg/psync/internal/index"
@@ -134,15 +135,27 @@ func (e *Engine) firstScan(f index.Folder) {
 	e.log.Info("first scan of a parent folder; it syncs once the scan is done",
 		"folder_id", f.FolderID, "path", f.Path)
 
-	start := time.Now()
-
 	if e.opts.BeforeFirstScan != nil {
 		e.opts.BeforeFirstScan(f.FolderID)
 	}
 
+	start := time.Now()
+
+	prog := firstScanProgress{e: e, f: f, start: start}
+
+	stop := prog.run()
+
 	// Without the scanner's rate limits: nothing of the folder syncs
 	// until the scan is done (see scanner.DefaultFirstScanByteRate).
-	res, err := e.opts.Scanner.ScanFolderWith(e.ctx, f, scanner.FolderScan{First: true})
+	res, err := e.opts.Scanner.ScanFolderWith(e.ctx, f, scanner.FolderScan{
+		First:     true,
+		OnStart:   func(n int) { prog.total.Store(int64(n)) },
+		OnProject: prog.project,
+		Hashed:    &prog.hashed,
+	})
+
+	stop()
+
 	if err != nil {
 		// Tried again at the next dial: a folder that is not
 		// prepared, or not mounted, stays out of sync until it is.
@@ -170,7 +183,7 @@ func (e *Engine) firstScan(f index.Folder) {
 
 	e.log.Info("first scan of a parent folder done; syncing it",
 		"folder_id", f.FolderID, "path", f.Path, "projects", len(res.Projects),
-		"duration", time.Since(start))
+		"hashed_bytes", prog.hashed.Load(), "duration", time.Since(start))
 
 	// A stream whose hello left the folder out never carries it. Open
 	// those again, with a hello that has it.
@@ -186,4 +199,81 @@ func (e *Engine) firstScan(f index.Folder) {
 
 	e.Notify()
 	e.Wake()
+}
+
+// firstScanProgress logs how a first scan is getting on: a line per
+// project, and every FirstScanProgress a line for the folder, so that a
+// long scan shows where its time goes.
+type firstScanProgress struct {
+	e     *Engine
+	f     index.Folder
+	start time.Time
+
+	total  atomic.Int64
+	done   atomic.Int64
+	hashed atomic.Int64
+}
+
+// run logs the folder's progress until the returned function is called.
+func (p *firstScanProgress) run() (stop func()) {
+	quit := make(chan struct{})
+	finished := make(chan struct{})
+
+	go func() {
+		defer close(finished)
+
+		tick := time.NewTicker(p.e.opts.FirstScanProgress)
+		defer tick.Stop()
+
+		for {
+			select {
+			case <-tick.C:
+				p.log()
+			case <-quit:
+				return
+			case <-p.e.ctx.Done():
+				return
+			}
+		}
+	}()
+
+	return func() {
+		close(quit)
+		<-finished
+	}
+}
+
+func (p *firstScanProgress) log() {
+	hashed := p.hashed.Load()
+	elapsed := time.Since(p.start)
+
+	p.e.log.Info("first scan of a parent folder in progress",
+		"folder_id", p.f.FolderID, "path", p.f.Path,
+		"projects_done", p.done.Load(), "projects", p.total.Load(),
+		"hashed_bytes", hashed, "rate", byteRate(hashed, elapsed),
+		"duration", elapsed)
+}
+
+// project logs a project the first scan is done with. One that failed is
+// logged when the scan is done.
+func (p *firstScanProgress) project(name string, r *scanner.Result, err error) {
+	p.done.Add(1)
+
+	if err != nil || r == nil {
+		return
+	}
+
+	p.e.log.Info("first scan of a project done",
+		"folder_id", p.f.FolderID, "project", name,
+		"files", r.Hashed, "entries", r.Visited, "hashed_bytes", r.HashedBytes,
+		"duration", r.Finished.Sub(r.Started))
+}
+
+// byteRate renders bytes per second for people, in MiB/s.
+func byteRate(bytes int64, d time.Duration) string {
+	if d <= 0 {
+		return "0.0 MiB/s"
+	}
+
+	return fmt.Sprintf("%.1f MiB/s", float64(bytes)/(1<<20)/d.Seconds())
 }

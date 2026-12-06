@@ -46,6 +46,7 @@ type setup struct {
 	cfg        config.Config
 	migrations fs.FS
 	level      slog.Level
+	logger     *slog.Logger
 	peering    peering.Options
 	activity   activity.Options
 	scanner    []scanner.Option
@@ -119,6 +120,12 @@ func WithStatus(opts status.Options) Option {
 // WithLogLevel sets the level of the test log output. Defaults to debug.
 func WithLogLevel(l slog.Level) Option {
 	return func(s *setup) { s.level = l }
+}
+
+// WithLogger sends the daemon's log to l rather than through the test,
+// for tests that look at what is logged.
+func WithLogger(l *slog.Logger) Option {
+	return func(s *setup) { s.logger = l }
 }
 
 // NewConfig returns a configuration with fresh temporary directories, and
@@ -224,9 +231,14 @@ func Open(t testing.TB, name string, opts ...Option) (*daemon.Daemon, config.Con
 		gitOpts.RetryInterval = 200 * time.Millisecond
 	}
 
+	logger := s.logger
+	if logger == nil {
+		logger = Logger(t, name, s.level)
+	}
+
 	d, err := daemon.Open(t.Context(), daemon.Options{
 		Config:         cfg,
-		Logger:         Logger(t, name, s.level),
+		Logger:         logger,
 		Migrations:     s.migrations,
 		Peering:        peerOpts,
 		Activity:       s.activity,
