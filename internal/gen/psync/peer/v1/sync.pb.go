@@ -397,10 +397,17 @@ type SyncHello struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Identifies the sender's index. It changes when the sender's state
 	// database is lost, which restarts its sequence numbers.
-	IndexId       string         `protobuf:"bytes,1,opt,name=index_id,json=indexId,proto3" json:"index_id,omitempty"`
-	Folders       []*FolderState `protobuf:"bytes,2,rep,name=folders,proto3" json:"folders,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	IndexId string `protobuf:"bytes,1,opt,name=index_id,json=indexId,proto3" json:"index_id,omitempty"`
+	// The parent folders that take part in sync on the sender.
+	Folders []*FolderState `protobuf:"bytes,2,rep,name=folders,proto3" json:"folders,omitempty"`
+	// The parent folders the sender has but has not finished its first scan
+	// of. They are left out of folders, so nothing is synced for them yet,
+	// and the receiver reports the sender as in its first scan rather than
+	// as not sharing them. A sender that does not set this field is read as
+	// having no folder in its first scan.
+	FirstScanFolders []string `protobuf:"bytes,3,rep,name=first_scan_folders,json=firstScanFolders,proto3" json:"first_scan_folders,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SyncHello) Reset() {
@@ -443,6 +450,13 @@ func (x *SyncHello) GetIndexId() string {
 func (x *SyncHello) GetFolders() []*FolderState {
 	if x != nil {
 		return x.Folders
+	}
+	return nil
+}
+
+func (x *SyncHello) GetFirstScanFolders() []string {
+	if x != nil {
+		return x.FirstScanFolders
 	}
 	return nil
 }
@@ -1479,10 +1493,11 @@ const file_psync_peer_v1_sync_proto_rawDesc = "" +
 	"\n" +
 	"get_ranges\x18\a \x01(\v2\x18.psync.peer.v1.GetRangesH\x00R\tgetRanges\x125\n" +
 	"\bprogress\x18\b \x01(\v2\x17.psync.peer.v1.ProgressH\x00R\bprogressB\t\n" +
-	"\amessage\"\\\n" +
+	"\amessage\"\x8a\x01\n" +
 	"\tSyncHello\x12\x19\n" +
 	"\bindex_id\x18\x01 \x01(\tR\aindexId\x124\n" +
-	"\afolders\x18\x02 \x03(\v2\x1a.psync.peer.v1.FolderStateR\afolders\"c\n" +
+	"\afolders\x18\x02 \x03(\v2\x1a.psync.peer.v1.FolderStateR\afolders\x12,\n" +
+	"\x12first_scan_folders\x18\x03 \x03(\tR\x10firstScanFolders\"c\n" +
 	"\vFolderState\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x127\n" +
 	"\bprojects\x18\x02 \x03(\v2\x1b.psync.peer.v1.ProjectStateR\bprojects\"\x86\x01\n" +

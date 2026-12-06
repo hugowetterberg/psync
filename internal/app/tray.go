@@ -96,6 +96,11 @@ func (t Tray) Title() string {
 	case TrayConflicts:
 		return fmt.Sprintf("psync: %s", plural(int(t.Summary.GetConflicts()), "conflict", "conflicts"))
 	case TraySyncing:
+		if t.Summary.GetSyncingProjects() == 0 && t.Summary.GetFirstScanFolders() > 0 {
+			return "psync: first scan of " +
+				plural(int(t.Summary.GetFirstScanFolders()), "parent folder", "parent folders")
+		}
+
 		return fmt.Sprintf("psync: syncing %s",
 			plural(int(t.Summary.GetSyncingProjects()), "project", "projects"))
 	case TraySynced:
@@ -124,6 +129,7 @@ func (t Tray) Lines() []string {
 	add(s.GetPendingPeers(), "pairing request", "pairing requests")
 	add(s.GetPendingLargeFiles(), "large file waiting for approval", "large files waiting for approval")
 	add(s.GetSyncingProjects(), "project syncing", "projects syncing")
+	add(s.GetFirstScanFolders(), "parent folder in its first scan", "parent folders in their first scan")
 	add(s.GetPeersNeedingUpgrade(), "peer needs an upgrade", "peers need an upgrade")
 	add(s.GetUnpreparedFolders(), "parent folder missing", "parent folders missing")
 

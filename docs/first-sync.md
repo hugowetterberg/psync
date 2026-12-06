@@ -40,11 +40,34 @@ and when it is done. Until then:
   no peer sends anything for it;
 - this machine announces nothing for it.
 
+The hello names the folder as one in its first scan instead
+(`SyncHello.first_scan_folders`), so that the peer can tell the scan from
+a folder this machine does not have.
+
 When the scan is done, the streams whose hello left the folder out are
 reopened, and the folder is synced from then on. The scan is retried at
 every dial interval if it fails, for example while the folder is not
 mounted. That the first scan is done is recorded in the database
 (`folder_first_scan`), so a restart does not repeat the wait.
+
+### How a first scan is reported
+
+While either side's first scan of a folder runs, nothing reports the two
+as in sync for its projects, whatever the watermarks say:
+
+- `psync status` shows the peer as `first scan` (`ProjectPeer.state` is
+  `PROJECT_PEER_STATE_FIRST_SCAN`, `in_sync` false), and, on the machine
+  that scans, the folder as `first scan running`;
+- the tray's summary is syncing;
+- the MCP in-sync check reports the peer as `first-scan` and `in_sync`
+  false, and on the machine that scans sets `first_scan`. Its wait keeps
+  going until the peer is really in sync, through the reopened streams
+  that end a first scan (see [mcp.md](mcp.md#the-in-sync-check)).
+
+A peer that predates `first_scan_folders` does not send it. Its first scan
+looks like a folder it does not have: `opted out` in `psync status`,
+`not-sharing` to the in-sync check. The field is additive and needs no new
+protocol version.
 
 The wait is what makes the merge below possible: an entry of a peer's that
 arrived before the local file was indexed would look like a new file, be
@@ -88,6 +111,12 @@ Syncthing would have left them, with differences of every kind, and checks
 what is transferred, what becomes a conflict, and that Syncthing's
 leftovers stay put. Its second machine scans slowly, so that the peer's
 index arrives long before its first scan is done.
+
+`TestFirstScanIsNotInSync` in `internal/mcpserver` and
+`TestStatusShowsFirstScan` in `internal/cli` hold a first scan open with
+`filesync.Options.BeforeFirstScan`, and check what the status, the sync
+summary and the in-sync check report on both machines while it runs and
+after.
 
 `PSYNC_TEST_FIRST_SYNC_TREE=<dir> go test ./internal/filesync -run
 TestFirstSyncRealTree` does the same with two copies of a real parent

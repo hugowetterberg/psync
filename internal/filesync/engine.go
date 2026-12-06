@@ -62,6 +62,10 @@ type Options struct {
 	// apply. An error from it stops the engine dead, without any
 	// cleanup, as a crash would. For tests.
 	Failpoint func(point string) error
+	// BeforeFirstScan, if set, is called with a parent folder's ID before
+	// its first scan, which waits for it to return. For tests, to hold a
+	// first scan open.
+	BeforeFirstScan func(folderID string)
 	// OnApplied, if set, is called after a peer's changes to a project
 	// have been applied: a remote change makes a project active.
 	OnApplied func(folder index.Folder, project string)
@@ -330,20 +334,27 @@ func (e *Engine) unregister(s *session) {
 	e.progressed()
 }
 
-// peerShares reports whether a stream with the peer is open, and whether
-// the peer takes part in the project.
-func (e *Engine) peerShares(peer string, ref projectRef) (connected, shares bool) {
+// peerShares reports whether a stream with the peer is open, whether the
+// peer takes part in the project, and whether it said in its hello that
+// its first scan of the project's parent folder is still running. A peer
+// in its first scan takes part, as far as this machine can tell: its hello
+// lists none of the folder's projects, so not its opt-outs either.
+func (e *Engine) peerShares(peer string, ref projectRef) (connected, shares, firstScan bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
 	s := e.sessions[peer]
 	if s == nil || !s.established.Load() {
-		return false, false
+		return false, false, false
+	}
+
+	if s.remoteFirstScan[ref.Folder.FolderID] {
+		return true, true, true
 	}
 
 	state := s.remote[projectKey{ref.Folder.FolderID, ref.Project.Name}]
 
-	return true, s.remoteFolders[ref.Folder.FolderID] && !state.GetOptedOut()
+	return true, s.remoteFolders[ref.Folder.FolderID] && !state.GetOptedOut(), false
 }
 
 // progressed wakes everything that waits for the sync state to change.
@@ -757,8 +768,14 @@ type PeerSync struct {
 	// Shares reports whether the connected peer takes part in the
 	// project: it has the parent folder and has not opted out.
 	Shares bool
+	// FirstScan: the peer is connected and shares the project, but the
+	// first scan of the project's parent folder is still running, on this
+	// machine or on the peer. Nothing is synced for the folder until both
+	// are done (see firstsync.go), so the peer is not in sync.
+	FirstScan bool
 	// InSync: the peer is connected and has every local version renamed
-	// into place. It does not wait for the peer's syncfs.
+	// into place. It does not wait for the peer's syncfs, and is never
+	// set during a first scan.
 	InSync bool
 	// Applied and Durable are the peer's watermarks in this machine's
 	// index of the project, and Target is where the index is.
@@ -801,6 +818,11 @@ func (e *Engine) SyncStatus(ctx context.Context, folderID, project string) ([]Pe
 		return nil, err //nolint:wrapcheck // already descriptive
 	}
 
+	ready, err := e.ready(ctx, ref.Folder.ID)
+	if err != nil {
+		return nil, err
+	}
+
 	var out []PeerSync
 
 	for _, p := range peers {
@@ -816,8 +838,11 @@ func (e *Engine) SyncStatus(ctx context.Context, folderID, project string) ([]Pe
 			Target:  target,
 		}
 
-		ps.Connected, ps.Shares = e.peerShares(p.ID, ref)
-		ps.InSync = ps.Connected && ps.Shares &&
+		var peerFirstScan bool
+
+		ps.Connected, ps.Shares, peerFirstScan = e.peerShares(p.ID, ref)
+		ps.FirstScan = ps.Connected && ps.Shares && (peerFirstScan || !ready)
+		ps.InSync = ps.Connected && ps.Shares && !ps.FirstScan &&
 			(target == 0 || (known && pp.AckApplied >= target))
 
 		out = append(out, ps)
@@ -860,8 +885,18 @@ func (e *Engine) WaitReceived(ctx context.Context, peer, folderID, project strin
 
 // WaitInSync waits until every connected peer has the local versions of
 // a project in place, or ctx ends. Peers that are not connected are not
-// waited for.
+// waited for, with one exception: a peer seen in a first scan during the
+// wait is waited for while it is not connected, and like any other peer
+// once it is connected again. The end of a first scan, on either side,
+// reopens the streams, so such a peer is expected back at once; one that
+// stays away keeps the wait going until ctx ends.
+//
+// While this machine's first scan of the project's parent folder is
+// running, it waits for that too, peers or not.
 func (e *Engine) WaitInSync(ctx context.Context, folderID, project string) ([]PeerSync, error) {
+	// The peers seen in a first scan.
+	firstScan := make(map[string]bool)
+
 	for {
 		e.mu.Lock()
 		changed := e.progress
@@ -872,10 +907,20 @@ func (e *Engine) WaitInSync(ctx context.Context, folderID, project string) ([]Pe
 			return nil, err
 		}
 
-		done := true
+		ready, err := e.FolderReady(ctx, folderID)
+		if err != nil {
+			return nil, err
+		}
+
+		done := ready
 
 		for _, ps := range status {
-			if ps.Connected && ps.Shares && !ps.InSync {
+			if ps.FirstScan {
+				firstScan[ps.Peer] = true
+			}
+
+			if (ps.Connected && ps.Shares && !ps.InSync) ||
+				(!ps.Connected && firstScan[ps.Peer]) {
 				done = false
 			}
 		}

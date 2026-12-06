@@ -74,14 +74,21 @@ Each peer is reported as:
 - `in-sync`: it has every local version of the project renamed into
   place. The check does not wait for its `syncfs()`;
 - `syncing`: it is online and still behind;
+- `first-scan`: it is online, but the first scan of the parent folder is
+  still running, on this machine or on the peer, and nothing of the folder
+  syncs until it is done (see [first-sync.md](first-sync.md#the-first-scan));
 - `unknown`: it is offline, so its state cannot be known;
 - `not-sharing`: it is online but does not take part in the project (it
   lacks the parent folder or has opted out).
 
-`in_sync` is true when no online peer that shares the project is behind;
-`all_peers_online` says whether that covers every peer. With
-`wait_seconds`, the check waits for `in_sync`, up to ten minutes, and
-reports `timed_out` if it ran out. It waits only for peers that are online.
+`in_sync` is true when no online peer that shares the project is behind
+or in a first scan, and this machine's own first scan of the parent folder
+is done; `first_scan` is set while it is not. `all_peers_online` says
+whether that covers every peer. With `wait_seconds`, the check waits for
+`in_sync`, up to ten minutes, and reports `timed_out` if it ran out. It
+waits only for peers that are online, with one exception: a peer seen in
+a first scan is waited for while it is offline too, since the end of a
+first scan reopens the streams and the peer is expected back at once.
 
 The check covers file sync. Git refs and objects travel separately (see
 [git-sync.md](git-sync.md)), and are not part of it.

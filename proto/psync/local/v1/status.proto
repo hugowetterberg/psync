@@ -50,6 +50,10 @@ message FolderStatus {
   // mounted. Nothing is scanned or synced then.
   bool prepared = 3;
   repeated ProjectStatus projects = 4;
+  // This machine's first scan of the folder is still running. Until it is
+  // done the folder takes no part in sync, and no peer is in sync with its
+  // projects.
+  bool first_scan = 5;
 }
 
 enum ProjectState {
@@ -101,6 +105,29 @@ message ProjectPeer {
   bool shares = 4;
   // The peer has every local version of the project in place.
   bool in_sync = 5;
+  // The peer's state with the project, the booleans above in one value
+  // plus the states they cannot tell apart, such as a first scan. A UI
+  // should show this rather than derive a state from the booleans. It is
+  // unspecified from a daemon that predates it.
+  ProjectPeerState state = 6;
+}
+
+enum ProjectPeerState {
+  PROJECT_PEER_STATE_UNSPECIFIED = 0;
+  // No sync stream with the peer is open, so its state is not known.
+  PROJECT_PEER_STATE_OFFLINE = 1;
+  // Connected, but the peer does not take part in the project: it opted
+  // out, or does not have the parent folder.
+  PROJECT_PEER_STATE_NOT_SHARING = 2;
+  // The first scan of the project's parent folder is still running, on
+  // this machine or on the peer. Nothing is synced for the folder until
+  // both are done, so the peer is not in sync. shares is true and in_sync
+  // false.
+  PROJECT_PEER_STATE_FIRST_SCAN = 3;
+  // The peer is behind with the project.
+  PROJECT_PEER_STATE_SYNCING = 4;
+  // The peer has every local version of the project in place.
+  PROJECT_PEER_STATE_IN_SYNC = 5;
 }
 
 message ConflictStatus {
@@ -174,7 +201,9 @@ enum SyncState {
   SYNC_STATE_UNSPECIFIED = 0;
   // Every connected peer has every project in place.
   SYNC_STATE_SYNCED = 1;
-  // A connected peer is behind with a project it shares.
+  // A connected peer is behind with a project it shares, or in its first
+  // scan of the project's parent folder, or this machine's first scan of a
+  // parent folder is still running.
   SYNC_STATE_SYNCING = 2;
   // There are unresolved conflicts. Takes precedence over syncing.
   SYNC_STATE_CONFLICTS = 3;
@@ -184,7 +213,8 @@ message GetSyncSummaryResponse {
   SyncState state = 1;
   // Unresolved file conflicts.
   int32 conflicts = 2;
-  // Projects that a connected peer shares and is not in sync with.
+  // Projects that a connected peer shares and is not in sync with, a first
+  // scan on either side included.
   int32 syncing_projects = 3;
   // Pairing requests waiting for approval on this machine.
   int32 pending_peers = 4;
@@ -200,4 +230,8 @@ message GetSyncSummaryResponse {
   int32 unprepared_folders = 9;
   // Directories polled instead of watched, across every project.
   int32 demoted_directories = 10;
+  // Parent folders whose first scan on this machine is still running.
+  // They take no part in sync until it is done; the state is syncing
+  // while there are any.
+  int32 first_scan_folders = 11;
 }

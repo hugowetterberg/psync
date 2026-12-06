@@ -14,9 +14,21 @@ need a running daemon; point them at an instance with `--socket`.
 - **Folders**, each with its projects: the activity state (active,
   inactive, dormant, opted out, or unknown before the activity manager has
   picked the project up), when it entered the state, when it is next scanned
-  (resting projects), the paired peers and whether each has the project in
-  sync, and the number of open conflicts. A folder without a `.psync`
+  (resting projects), the paired peers with how each is doing with the
+  project, and the number of open conflicts. A folder without a `.psync`
   directory is shown as not available; nothing is scanned or synced there.
+  A folder whose first scan on this machine is still running says so
+  (`first_scan`); it takes no part in sync until the scan is done.
+- **A peer's state with a project** (`ProjectPeer.state`, shown in
+  brackets after the peer): `offline`; `opted out`, when the peer is
+  connected but does not take part in the project (it opted out, or lacks
+  the parent folder); `first scan`, while the first scan of the parent
+  folder runs on this machine or on the peer; `syncing`, when it is behind;
+  `in sync`, when it has every local version in place. During a first scan
+  the peer is never in sync, since nothing of the folder syncs until both
+  sides are done (see [first-sync.md](first-sync.md#the-first-scan)). The
+  booleans `connected`, `shares` and `in_sync` remain, and cannot tell a
+  first scan from syncing; a client should show `state`.
 - **Demoted directories** under their project, with the reason: a demotion
   rule (and which), too many data files, or the watch limit. Demotions are
   worked out when a project is active, so a resting project lists none.
@@ -26,6 +38,11 @@ need a running daemon; point them at an instance with `--socket`.
   directory (the object store and `modules` are not searched) older than
   `status.DefaultStaleLockAge`, ten minutes. They are only reported, never
   removed. Tests tune the age with `daemontest.WithStatus`.
+
+`StatusService.GetSyncSummary` sums this up for the desktop app's tray:
+it is syncing while a connected peer is behind with a project it shares,
+a first scan on either side included, or while a first scan of a parent
+folder runs on this machine (`first_scan_folders`).
 
 ## `psync history <folder> <project> [path]`
 

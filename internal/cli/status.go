@@ -175,6 +175,10 @@ func writeStatus(w io.Writer, res *localv1.GetStatusResponse, now time.Time) err
 			_, _ = fmt.Fprintln(tw, "  not available: it has no .psync directory, so nothing is scanned or synced")
 		}
 
+		if f.GetFirstScan() {
+			_, _ = fmt.Fprintln(tw, "  first scan running: the folder syncs once it is done")
+		}
+
 		if len(f.GetProjects()) == 0 {
 			_, _ = fmt.Fprintln(tw, "  no projects")
 
@@ -233,20 +237,7 @@ func writeProject(w io.Writer, p *localv1.ProjectStatus, now time.Time) {
 	var peers []string
 
 	for _, pp := range p.GetPeers() {
-		s := peerLabel(pp.GetId(), pp.GetName())
-
-		switch {
-		case !pp.GetConnected():
-			s += " (offline)"
-		case !pp.GetShares():
-			s += " (opted out)"
-		case pp.GetInSync():
-			s += " (in sync)"
-		default:
-			s += " (syncing)"
-		}
-
-		peers = append(peers, s)
+		peers = append(peers, peerLabel(pp.GetId(), pp.GetName())+" ("+projectPeerStateName(pp)+")")
 	}
 
 	_, _ = fmt.Fprintf(w, "  %s\t%s\t%s\t%s\t%s\t%d\n",
@@ -266,6 +257,36 @@ func writeProject(w io.Writer, p *localv1.ProjectStatus, now time.Time) {
 		}
 
 		_, _ = fmt.Fprintf(w, "    demoted: %s/\t%s\n", d.GetPath(), why)
+	}
+}
+
+// projectPeerStateName names a peer's state with a project. A daemon that
+// predates the state field leaves it unspecified, and the state is made
+// out from the booleans.
+func projectPeerStateName(pp *localv1.ProjectPeer) string {
+	switch pp.GetState() {
+	case localv1.ProjectPeerState_PROJECT_PEER_STATE_OFFLINE:
+		return "offline"
+	case localv1.ProjectPeerState_PROJECT_PEER_STATE_NOT_SHARING:
+		return "opted out"
+	case localv1.ProjectPeerState_PROJECT_PEER_STATE_FIRST_SCAN:
+		return "first scan"
+	case localv1.ProjectPeerState_PROJECT_PEER_STATE_SYNCING:
+		return "syncing"
+	case localv1.ProjectPeerState_PROJECT_PEER_STATE_IN_SYNC:
+		return "in sync"
+	case localv1.ProjectPeerState_PROJECT_PEER_STATE_UNSPECIFIED:
+	}
+
+	switch {
+	case !pp.GetConnected():
+		return "offline"
+	case !pp.GetShares():
+		return "opted out"
+	case pp.GetInSync():
+		return "in sync"
+	default:
+		return "syncing"
 	}
 }
 

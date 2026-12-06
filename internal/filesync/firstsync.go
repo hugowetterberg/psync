@@ -135,6 +135,10 @@ func (e *Engine) firstScan(f index.Folder) {
 
 	start := time.Now()
 
+	if e.opts.BeforeFirstScan != nil {
+		e.opts.BeforeFirstScan(f.FolderID)
+	}
+
 	res, err := e.opts.Scanner.ScanFolder(e.ctx, f)
 	if err != nil {
 		// Tried again at the next dial: a folder that is not

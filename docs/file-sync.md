@@ -64,7 +64,8 @@ update for a folder the hello left out is answered by closing the stream.
 - `SyncHello` carries the sender's index ID and, per project, the last
   sequence number of the receiver's index it has made durable. The sender
   resumes after it if the index ID is still its own, and from the start
-  otherwise. The hello also says which projects the sender opted out of.
+  otherwise. The hello also says which projects the sender opted out of,
+  and which parent folders it is still scanning for the first time.
 - `IndexUpdate` announces up to 1000 entries of one project, in sequence
   order. A live file over the large-file limit that no approval matches
   is left out; an approval gives it a new sequence number, which sends it

@@ -38,11 +38,13 @@ nothing starts it at login; add it to your desktop's autostart yourself.
 ## The tray
 
 The icon is green when synced, blue while a connected peer is behind with
-a project, red when there are unresolved conflicts, and grey when the
-daemon is not running. The menu lists what needs attention (conflicts,
-pairing requests, large files waiting for an approval, projects syncing,
-peers that need an upgrade, parent folders whose disk is missing) and
-opens the window on the matching tab.
+a project or a first scan of a parent folder is running (here, or on a
+connected peer, see [first-sync.md](first-sync.md#the-first-scan)), red
+when there are unresolved conflicts, and grey when the daemon is not
+running. The menu lists what needs attention (conflicts, pairing
+requests, large files waiting for an approval, projects syncing, parent
+folders in their first scan, peers that need an upgrade, parent folders
+whose disk is missing) and opens the window on the matching tab.
 
 The tray polls the daemon's `StatusService.GetSyncSummary`, which is
 cheap: unlike `GetStatus` it does not look for stale locks. A change shows

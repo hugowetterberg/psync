@@ -92,7 +92,10 @@ type FolderStatus struct {
 	index.Folder
 	// Prepared is false when the folder has no .psync directory.
 	Prepared bool
-	Projects []ProjectStatus
+	// FirstScan: this machine's first scan of the folder is still
+	// running, so the folder takes no part in sync yet.
+	FirstScan bool
+	Projects  []ProjectStatus
 }
 
 // ProjectPeer is how a peer is doing with a project.
@@ -100,6 +103,9 @@ type ProjectPeer struct {
 	ID        string
 	Connected bool
 	Shares    bool
+	// FirstScan: the first scan of the project's parent folder is still
+	// running, on this machine or on the peer. InSync is false then.
+	FirstScan bool
 	InSync    bool
 }
 
@@ -198,6 +204,13 @@ func (c *Collector) folder(
 	_, err := os.Lstat(filepath.Join(f.Path, pathsafe.PsyncDir))
 	out.Prepared = err == nil
 
+	ready, err := c.sync.FolderReady(ctx, f.FolderID)
+	if err != nil {
+		return out, nil, fmt.Errorf("read first scan of %s: %w", f.FolderID, err)
+	}
+
+	out.FirstScan = !ready
+
 	projects, err := c.ix.Projects(ctx, f.ID)
 	if err != nil {
 		return out, nil, fmt.Errorf("list projects: %w", err)
@@ -256,7 +269,8 @@ func (c *Collector) projectPeers(ctx context.Context, folderID, project string) 
 
 	for _, s := range sync {
 		out = append(out, ProjectPeer{
-			ID: s.Peer, Connected: s.Connected, Shares: s.Shares, InSync: s.InSync,
+			ID: s.Peer, Connected: s.Connected, Shares: s.Shares,
+			FirstScan: s.FirstScan, InSync: s.InSync,
 		})
 	}
 

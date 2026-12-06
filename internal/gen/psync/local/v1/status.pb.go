@@ -82,6 +82,73 @@ func (ProjectState) EnumDescriptor() ([]byte, []int) {
 	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{0}
 }
 
+type ProjectPeerState int32
+
+const (
+	ProjectPeerState_PROJECT_PEER_STATE_UNSPECIFIED ProjectPeerState = 0
+	// No sync stream with the peer is open, so its state is not known.
+	ProjectPeerState_PROJECT_PEER_STATE_OFFLINE ProjectPeerState = 1
+	// Connected, but the peer does not take part in the project: it opted
+	// out, or does not have the parent folder.
+	ProjectPeerState_PROJECT_PEER_STATE_NOT_SHARING ProjectPeerState = 2
+	// The first scan of the project's parent folder is still running, on
+	// this machine or on the peer. Nothing is synced for the folder until
+	// both are done, so the peer is not in sync. shares is true and in_sync
+	// false.
+	ProjectPeerState_PROJECT_PEER_STATE_FIRST_SCAN ProjectPeerState = 3
+	// The peer is behind with the project.
+	ProjectPeerState_PROJECT_PEER_STATE_SYNCING ProjectPeerState = 4
+	// The peer has every local version of the project in place.
+	ProjectPeerState_PROJECT_PEER_STATE_IN_SYNC ProjectPeerState = 5
+)
+
+// Enum value maps for ProjectPeerState.
+var (
+	ProjectPeerState_name = map[int32]string{
+		0: "PROJECT_PEER_STATE_UNSPECIFIED",
+		1: "PROJECT_PEER_STATE_OFFLINE",
+		2: "PROJECT_PEER_STATE_NOT_SHARING",
+		3: "PROJECT_PEER_STATE_FIRST_SCAN",
+		4: "PROJECT_PEER_STATE_SYNCING",
+		5: "PROJECT_PEER_STATE_IN_SYNC",
+	}
+	ProjectPeerState_value = map[string]int32{
+		"PROJECT_PEER_STATE_UNSPECIFIED": 0,
+		"PROJECT_PEER_STATE_OFFLINE":     1,
+		"PROJECT_PEER_STATE_NOT_SHARING": 2,
+		"PROJECT_PEER_STATE_FIRST_SCAN":  3,
+		"PROJECT_PEER_STATE_SYNCING":     4,
+		"PROJECT_PEER_STATE_IN_SYNC":     5,
+	}
+)
+
+func (x ProjectPeerState) Enum() *ProjectPeerState {
+	p := new(ProjectPeerState)
+	*p = x
+	return p
+}
+
+func (x ProjectPeerState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ProjectPeerState) Descriptor() protoreflect.EnumDescriptor {
+	return file_psync_local_v1_status_proto_enumTypes[1].Descriptor()
+}
+
+func (ProjectPeerState) Type() protoreflect.EnumType {
+	return &file_psync_local_v1_status_proto_enumTypes[1]
+}
+
+func (x ProjectPeerState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ProjectPeerState.Descriptor instead.
+func (ProjectPeerState) EnumDescriptor() ([]byte, []int) {
+	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{1}
+}
+
 type ChangeOp int32
 
 const (
@@ -118,11 +185,11 @@ func (x ChangeOp) String() string {
 }
 
 func (ChangeOp) Descriptor() protoreflect.EnumDescriptor {
-	return file_psync_local_v1_status_proto_enumTypes[1].Descriptor()
+	return file_psync_local_v1_status_proto_enumTypes[2].Descriptor()
 }
 
 func (ChangeOp) Type() protoreflect.EnumType {
-	return &file_psync_local_v1_status_proto_enumTypes[1]
+	return &file_psync_local_v1_status_proto_enumTypes[2]
 }
 
 func (x ChangeOp) Number() protoreflect.EnumNumber {
@@ -131,7 +198,7 @@ func (x ChangeOp) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ChangeOp.Descriptor instead.
 func (ChangeOp) EnumDescriptor() ([]byte, []int) {
-	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{1}
+	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{2}
 }
 
 type SyncState int32
@@ -140,7 +207,9 @@ const (
 	SyncState_SYNC_STATE_UNSPECIFIED SyncState = 0
 	// Every connected peer has every project in place.
 	SyncState_SYNC_STATE_SYNCED SyncState = 1
-	// A connected peer is behind with a project it shares.
+	// A connected peer is behind with a project it shares, or in its first
+	// scan of the project's parent folder, or this machine's first scan of a
+	// parent folder is still running.
 	SyncState_SYNC_STATE_SYNCING SyncState = 2
 	// There are unresolved conflicts. Takes precedence over syncing.
 	SyncState_SYNC_STATE_CONFLICTS SyncState = 3
@@ -173,11 +242,11 @@ func (x SyncState) String() string {
 }
 
 func (SyncState) Descriptor() protoreflect.EnumDescriptor {
-	return file_psync_local_v1_status_proto_enumTypes[2].Descriptor()
+	return file_psync_local_v1_status_proto_enumTypes[3].Descriptor()
 }
 
 func (SyncState) Type() protoreflect.EnumType {
-	return &file_psync_local_v1_status_proto_enumTypes[2]
+	return &file_psync_local_v1_status_proto_enumTypes[3]
 }
 
 func (x SyncState) Number() protoreflect.EnumNumber {
@@ -186,7 +255,7 @@ func (x SyncState) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SyncState.Descriptor instead.
 func (SyncState) EnumDescriptor() ([]byte, []int) {
-	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{2}
+	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{3}
 }
 
 type GetStatusRequest struct {
@@ -381,8 +450,12 @@ type FolderStatus struct {
 	Path     string `protobuf:"bytes,2,opt,name=path,proto3" json:"path,omitempty"`
 	// False when the folder has no .psync directory, as when its disk is not
 	// mounted. Nothing is scanned or synced then.
-	Prepared      bool             `protobuf:"varint,3,opt,name=prepared,proto3" json:"prepared,omitempty"`
-	Projects      []*ProjectStatus `protobuf:"bytes,4,rep,name=projects,proto3" json:"projects,omitempty"`
+	Prepared bool             `protobuf:"varint,3,opt,name=prepared,proto3" json:"prepared,omitempty"`
+	Projects []*ProjectStatus `protobuf:"bytes,4,rep,name=projects,proto3" json:"projects,omitempty"`
+	// This machine's first scan of the folder is still running. Until it is
+	// done the folder takes no part in sync, and no peer is in sync with its
+	// projects.
+	FirstScan     bool `protobuf:"varint,5,opt,name=first_scan,json=firstScan,proto3" json:"first_scan,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -443,6 +516,13 @@ func (x *FolderStatus) GetProjects() []*ProjectStatus {
 		return x.Projects
 	}
 	return nil
+}
+
+func (x *FolderStatus) GetFirstScan() bool {
+	if x != nil {
+		return x.FirstScan
+	}
+	return false
 }
 
 type ProjectStatus struct {
@@ -647,7 +727,12 @@ type ProjectPeer struct {
 	// The connected peer takes part in the project.
 	Shares bool `protobuf:"varint,4,opt,name=shares,proto3" json:"shares,omitempty"`
 	// The peer has every local version of the project in place.
-	InSync        bool `protobuf:"varint,5,opt,name=in_sync,json=inSync,proto3" json:"in_sync,omitempty"`
+	InSync bool `protobuf:"varint,5,opt,name=in_sync,json=inSync,proto3" json:"in_sync,omitempty"`
+	// The peer's state with the project, the booleans above in one value
+	// plus the states they cannot tell apart, such as a first scan. A UI
+	// should show this rather than derive a state from the booleans. It is
+	// unspecified from a daemon that predates it.
+	State         ProjectPeerState `protobuf:"varint,6,opt,name=state,proto3,enum=psync.local.v1.ProjectPeerState" json:"state,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -715,6 +800,13 @@ func (x *ProjectPeer) GetInSync() bool {
 		return x.InSync
 	}
 	return false
+}
+
+func (x *ProjectPeer) GetState() ProjectPeerState {
+	if x != nil {
+		return x.State
+	}
+	return ProjectPeerState_PROJECT_PEER_STATE_UNSPECIFIED
 }
 
 type ConflictStatus struct {
@@ -1205,7 +1297,8 @@ type GetSyncSummaryResponse struct {
 	State SyncState              `protobuf:"varint,1,opt,name=state,proto3,enum=psync.local.v1.SyncState" json:"state,omitempty"`
 	// Unresolved file conflicts.
 	Conflicts int32 `protobuf:"varint,2,opt,name=conflicts,proto3" json:"conflicts,omitempty"`
-	// Projects that a connected peer shares and is not in sync with.
+	// Projects that a connected peer shares and is not in sync with, a first
+	// scan on either side included.
 	SyncingProjects int32 `protobuf:"varint,3,opt,name=syncing_projects,json=syncingProjects,proto3" json:"syncing_projects,omitempty"`
 	// Pairing requests waiting for approval on this machine.
 	PendingPeers int32 `protobuf:"varint,4,opt,name=pending_peers,json=pendingPeers,proto3" json:"pending_peers,omitempty"`
@@ -1221,8 +1314,12 @@ type GetSyncSummaryResponse struct {
 	UnpreparedFolders int32 `protobuf:"varint,9,opt,name=unprepared_folders,json=unpreparedFolders,proto3" json:"unprepared_folders,omitempty"`
 	// Directories polled instead of watched, across every project.
 	DemotedDirectories int32 `protobuf:"varint,10,opt,name=demoted_directories,json=demotedDirectories,proto3" json:"demoted_directories,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Parent folders whose first scan on this machine is still running.
+	// They take no part in sync until it is done; the state is syncing
+	// while there are any.
+	FirstScanFolders int32 `protobuf:"varint,11,opt,name=first_scan_folders,json=firstScanFolders,proto3" json:"first_scan_folders,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *GetSyncSummaryResponse) Reset() {
@@ -1325,6 +1422,13 @@ func (x *GetSyncSummaryResponse) GetDemotedDirectories() int32 {
 	return 0
 }
 
+func (x *GetSyncSummaryResponse) GetFirstScanFolders() int32 {
+	if x != nil {
+		return x.FirstScanFolders
+	}
+	return 0
+}
+
 var File_psync_local_v1_status_proto protoreflect.FileDescriptor
 
 const file_psync_local_v1_status_proto_rawDesc = "" +
@@ -1343,12 +1447,14 @@ const file_psync_local_v1_status_proto_rawDesc = "" +
 	"\n" +
 	"PeerStatus\x12(\n" +
 	"\x04peer\x18\x01 \x01(\v2\x14.psync.local.v1.PeerR\x04peer\x12\x1c\n" +
-	"\tconnected\x18\x02 \x01(\bR\tconnected\"\x96\x01\n" +
+	"\tconnected\x18\x02 \x01(\bR\tconnected\"\xb5\x01\n" +
 	"\fFolderStatus\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1a\n" +
 	"\bprepared\x18\x03 \x01(\bR\bprepared\x129\n" +
-	"\bprojects\x18\x04 \x03(\v2\x1d.psync.local.v1.ProjectStatusR\bprojects\"\xe9\x03\n" +
+	"\bprojects\x18\x04 \x03(\v2\x1d.psync.local.v1.ProjectStatusR\bprojects\x12\x1d\n" +
+	"\n" +
+	"first_scan\x18\x05 \x01(\bR\tfirstScan\"\xe9\x03\n" +
 	"\rProjectStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x122\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x1c.psync.local.v1.ProjectStateR\x05state\x120\n" +
@@ -1366,13 +1472,14 @@ const file_psync_local_v1_status_proto_rawDesc = "" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x12\n" +
 	"\x04rule\x18\x03 \x01(\tR\x04rule\x12\x1d\n" +
 	"\n" +
-	"data_files\x18\x04 \x01(\x05R\tdataFiles\"\x80\x01\n" +
+	"data_files\x18\x04 \x01(\x05R\tdataFiles\"\xb8\x01\n" +
 	"\vProjectPeer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1c\n" +
 	"\tconnected\x18\x03 \x01(\bR\tconnected\x12\x16\n" +
 	"\x06shares\x18\x04 \x01(\bR\x06shares\x12\x17\n" +
-	"\ain_sync\x18\x05 \x01(\bR\x06inSync\"\xcb\x02\n" +
+	"\ain_sync\x18\x05 \x01(\bR\x06inSync\x126\n" +
+	"\x05state\x18\x06 \x01(\x0e2 .psync.local.v1.ProjectPeerStateR\x05state\"\xcb\x02\n" +
 	"\x0eConflictStatus\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tfolder_id\x18\x02 \x01(\tR\bfolderId\x12\x18\n" +
@@ -1416,7 +1523,7 @@ const file_psync_local_v1_status_proto_rawDesc = "" +
 	"\x12received_from_name\x18\t \x01(\tR\x10receivedFromName\x12*\n" +
 	"\x02at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\x02at\"\x17\n" +
-	"\x15GetSyncSummaryRequest\"\xc7\x03\n" +
+	"\x15GetSyncSummaryRequest\"\xf5\x03\n" +
 	"\x16GetSyncSummaryResponse\x12/\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x19.psync.local.v1.SyncStateR\x05state\x12\x1c\n" +
 	"\tconflicts\x18\x02 \x01(\x05R\tconflicts\x12)\n" +
@@ -1428,14 +1535,22 @@ const file_psync_local_v1_status_proto_rawDesc = "" +
 	"\x15peers_needing_upgrade\x18\b \x01(\x05R\x13peersNeedingUpgrade\x12-\n" +
 	"\x12unprepared_folders\x18\t \x01(\x05R\x11unpreparedFolders\x12/\n" +
 	"\x13demoted_directories\x18\n" +
-	" \x01(\x05R\x12demotedDirectories*\xb6\x01\n" +
+	" \x01(\x05R\x12demotedDirectories\x12,\n" +
+	"\x12first_scan_folders\x18\v \x01(\x05R\x10firstScanFolders*\xb6\x01\n" +
 	"\fProjectState\x12\x1d\n" +
 	"\x19PROJECT_STATE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14PROJECT_STATE_ACTIVE\x10\x01\x12\x1a\n" +
 	"\x16PROJECT_STATE_INACTIVE\x10\x02\x12\x19\n" +
 	"\x15PROJECT_STATE_DORMANT\x10\x03\x12\x1b\n" +
 	"\x17PROJECT_STATE_OPTED_OUT\x10\x04\x12\x19\n" +
-	"\x15PROJECT_STATE_UNKNOWN\x10\x05*g\n" +
+	"\x15PROJECT_STATE_UNKNOWN\x10\x05*\xdd\x01\n" +
+	"\x10ProjectPeerState\x12\"\n" +
+	"\x1ePROJECT_PEER_STATE_UNSPECIFIED\x10\x00\x12\x1e\n" +
+	"\x1aPROJECT_PEER_STATE_OFFLINE\x10\x01\x12\"\n" +
+	"\x1ePROJECT_PEER_STATE_NOT_SHARING\x10\x02\x12!\n" +
+	"\x1dPROJECT_PEER_STATE_FIRST_SCAN\x10\x03\x12\x1e\n" +
+	"\x1aPROJECT_PEER_STATE_SYNCING\x10\x04\x12\x1e\n" +
+	"\x1aPROJECT_PEER_STATE_IN_SYNC\x10\x05*g\n" +
 	"\bChangeOp\x12\x19\n" +
 	"\x15CHANGE_OP_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10CHANGE_OP_CREATE\x10\x01\x12\x14\n" +
@@ -1464,60 +1579,62 @@ func file_psync_local_v1_status_proto_rawDescGZIP() []byte {
 	return file_psync_local_v1_status_proto_rawDescData
 }
 
-var file_psync_local_v1_status_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_psync_local_v1_status_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
 var file_psync_local_v1_status_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_psync_local_v1_status_proto_goTypes = []any{
 	(ProjectState)(0),              // 0: psync.local.v1.ProjectState
-	(ChangeOp)(0),                  // 1: psync.local.v1.ChangeOp
-	(SyncState)(0),                 // 2: psync.local.v1.SyncState
-	(*GetStatusRequest)(nil),       // 3: psync.local.v1.GetStatusRequest
-	(*GetStatusResponse)(nil),      // 4: psync.local.v1.GetStatusResponse
-	(*PeerStatus)(nil),             // 5: psync.local.v1.PeerStatus
-	(*FolderStatus)(nil),           // 6: psync.local.v1.FolderStatus
-	(*ProjectStatus)(nil),          // 7: psync.local.v1.ProjectStatus
-	(*DemotedDirectory)(nil),       // 8: psync.local.v1.DemotedDirectory
-	(*ProjectPeer)(nil),            // 9: psync.local.v1.ProjectPeer
-	(*ConflictStatus)(nil),         // 10: psync.local.v1.ConflictStatus
-	(*StaleLock)(nil),              // 11: psync.local.v1.StaleLock
-	(*ListHistoryRequest)(nil),     // 12: psync.local.v1.ListHistoryRequest
-	(*ListHistoryResponse)(nil),    // 13: psync.local.v1.ListHistoryResponse
-	(*HistoryEntry)(nil),           // 14: psync.local.v1.HistoryEntry
-	(*GetSyncSummaryRequest)(nil),  // 15: psync.local.v1.GetSyncSummaryRequest
-	(*GetSyncSummaryResponse)(nil), // 16: psync.local.v1.GetSyncSummaryResponse
-	(*Peer)(nil),                   // 17: psync.local.v1.Peer
-	(*timestamppb.Timestamp)(nil),  // 18: google.protobuf.Timestamp
+	(ProjectPeerState)(0),          // 1: psync.local.v1.ProjectPeerState
+	(ChangeOp)(0),                  // 2: psync.local.v1.ChangeOp
+	(SyncState)(0),                 // 3: psync.local.v1.SyncState
+	(*GetStatusRequest)(nil),       // 4: psync.local.v1.GetStatusRequest
+	(*GetStatusResponse)(nil),      // 5: psync.local.v1.GetStatusResponse
+	(*PeerStatus)(nil),             // 6: psync.local.v1.PeerStatus
+	(*FolderStatus)(nil),           // 7: psync.local.v1.FolderStatus
+	(*ProjectStatus)(nil),          // 8: psync.local.v1.ProjectStatus
+	(*DemotedDirectory)(nil),       // 9: psync.local.v1.DemotedDirectory
+	(*ProjectPeer)(nil),            // 10: psync.local.v1.ProjectPeer
+	(*ConflictStatus)(nil),         // 11: psync.local.v1.ConflictStatus
+	(*StaleLock)(nil),              // 12: psync.local.v1.StaleLock
+	(*ListHistoryRequest)(nil),     // 13: psync.local.v1.ListHistoryRequest
+	(*ListHistoryResponse)(nil),    // 14: psync.local.v1.ListHistoryResponse
+	(*HistoryEntry)(nil),           // 15: psync.local.v1.HistoryEntry
+	(*GetSyncSummaryRequest)(nil),  // 16: psync.local.v1.GetSyncSummaryRequest
+	(*GetSyncSummaryResponse)(nil), // 17: psync.local.v1.GetSyncSummaryResponse
+	(*Peer)(nil),                   // 18: psync.local.v1.Peer
+	(*timestamppb.Timestamp)(nil),  // 19: google.protobuf.Timestamp
 }
 var file_psync_local_v1_status_proto_depIdxs = []int32{
-	5,  // 0: psync.local.v1.GetStatusResponse.peers:type_name -> psync.local.v1.PeerStatus
-	6,  // 1: psync.local.v1.GetStatusResponse.folders:type_name -> psync.local.v1.FolderStatus
-	10, // 2: psync.local.v1.GetStatusResponse.conflicts:type_name -> psync.local.v1.ConflictStatus
-	11, // 3: psync.local.v1.GetStatusResponse.stale_locks:type_name -> psync.local.v1.StaleLock
-	17, // 4: psync.local.v1.PeerStatus.peer:type_name -> psync.local.v1.Peer
-	7,  // 5: psync.local.v1.FolderStatus.projects:type_name -> psync.local.v1.ProjectStatus
+	6,  // 0: psync.local.v1.GetStatusResponse.peers:type_name -> psync.local.v1.PeerStatus
+	7,  // 1: psync.local.v1.GetStatusResponse.folders:type_name -> psync.local.v1.FolderStatus
+	11, // 2: psync.local.v1.GetStatusResponse.conflicts:type_name -> psync.local.v1.ConflictStatus
+	12, // 3: psync.local.v1.GetStatusResponse.stale_locks:type_name -> psync.local.v1.StaleLock
+	18, // 4: psync.local.v1.PeerStatus.peer:type_name -> psync.local.v1.Peer
+	8,  // 5: psync.local.v1.FolderStatus.projects:type_name -> psync.local.v1.ProjectStatus
 	0,  // 6: psync.local.v1.ProjectStatus.state:type_name -> psync.local.v1.ProjectState
-	18, // 7: psync.local.v1.ProjectStatus.since:type_name -> google.protobuf.Timestamp
-	18, // 8: psync.local.v1.ProjectStatus.last_activity:type_name -> google.protobuf.Timestamp
-	18, // 9: psync.local.v1.ProjectStatus.next_scan:type_name -> google.protobuf.Timestamp
-	8,  // 10: psync.local.v1.ProjectStatus.demoted:type_name -> psync.local.v1.DemotedDirectory
-	9,  // 11: psync.local.v1.ProjectStatus.peers:type_name -> psync.local.v1.ProjectPeer
-	18, // 12: psync.local.v1.ProjectStatus.scanned:type_name -> google.protobuf.Timestamp
-	18, // 13: psync.local.v1.ConflictStatus.created:type_name -> google.protobuf.Timestamp
-	18, // 14: psync.local.v1.StaleLock.modified:type_name -> google.protobuf.Timestamp
-	14, // 15: psync.local.v1.ListHistoryResponse.entries:type_name -> psync.local.v1.HistoryEntry
-	1,  // 16: psync.local.v1.HistoryEntry.op:type_name -> psync.local.v1.ChangeOp
-	18, // 17: psync.local.v1.HistoryEntry.at:type_name -> google.protobuf.Timestamp
-	2,  // 18: psync.local.v1.GetSyncSummaryResponse.state:type_name -> psync.local.v1.SyncState
-	3,  // 19: psync.local.v1.StatusService.GetStatus:input_type -> psync.local.v1.GetStatusRequest
-	12, // 20: psync.local.v1.StatusService.ListHistory:input_type -> psync.local.v1.ListHistoryRequest
-	15, // 21: psync.local.v1.StatusService.GetSyncSummary:input_type -> psync.local.v1.GetSyncSummaryRequest
-	4,  // 22: psync.local.v1.StatusService.GetStatus:output_type -> psync.local.v1.GetStatusResponse
-	13, // 23: psync.local.v1.StatusService.ListHistory:output_type -> psync.local.v1.ListHistoryResponse
-	16, // 24: psync.local.v1.StatusService.GetSyncSummary:output_type -> psync.local.v1.GetSyncSummaryResponse
-	22, // [22:25] is the sub-list for method output_type
-	19, // [19:22] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	19, // 7: psync.local.v1.ProjectStatus.since:type_name -> google.protobuf.Timestamp
+	19, // 8: psync.local.v1.ProjectStatus.last_activity:type_name -> google.protobuf.Timestamp
+	19, // 9: psync.local.v1.ProjectStatus.next_scan:type_name -> google.protobuf.Timestamp
+	9,  // 10: psync.local.v1.ProjectStatus.demoted:type_name -> psync.local.v1.DemotedDirectory
+	10, // 11: psync.local.v1.ProjectStatus.peers:type_name -> psync.local.v1.ProjectPeer
+	19, // 12: psync.local.v1.ProjectStatus.scanned:type_name -> google.protobuf.Timestamp
+	1,  // 13: psync.local.v1.ProjectPeer.state:type_name -> psync.local.v1.ProjectPeerState
+	19, // 14: psync.local.v1.ConflictStatus.created:type_name -> google.protobuf.Timestamp
+	19, // 15: psync.local.v1.StaleLock.modified:type_name -> google.protobuf.Timestamp
+	15, // 16: psync.local.v1.ListHistoryResponse.entries:type_name -> psync.local.v1.HistoryEntry
+	2,  // 17: psync.local.v1.HistoryEntry.op:type_name -> psync.local.v1.ChangeOp
+	19, // 18: psync.local.v1.HistoryEntry.at:type_name -> google.protobuf.Timestamp
+	3,  // 19: psync.local.v1.GetSyncSummaryResponse.state:type_name -> psync.local.v1.SyncState
+	4,  // 20: psync.local.v1.StatusService.GetStatus:input_type -> psync.local.v1.GetStatusRequest
+	13, // 21: psync.local.v1.StatusService.ListHistory:input_type -> psync.local.v1.ListHistoryRequest
+	16, // 22: psync.local.v1.StatusService.GetSyncSummary:input_type -> psync.local.v1.GetSyncSummaryRequest
+	5,  // 23: psync.local.v1.StatusService.GetStatus:output_type -> psync.local.v1.GetStatusResponse
+	14, // 24: psync.local.v1.StatusService.ListHistory:output_type -> psync.local.v1.ListHistoryResponse
+	17, // 25: psync.local.v1.StatusService.GetSyncSummary:output_type -> psync.local.v1.GetSyncSummaryResponse
+	23, // [23:26] is the sub-list for method output_type
+	20, // [20:23] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_psync_local_v1_status_proto_init() }
@@ -1531,7 +1648,7 @@ func file_psync_local_v1_status_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_psync_local_v1_status_proto_rawDesc), len(file_psync_local_v1_status_proto_rawDesc)),
-			NumEnums:      3,
+			NumEnums:      4,
 			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,

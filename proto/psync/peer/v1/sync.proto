@@ -40,7 +40,14 @@ message SyncHello {
   // Identifies the sender's index. It changes when the sender's state
   // database is lost, which restarts its sequence numbers.
   string index_id = 1;
+  // The parent folders that take part in sync on the sender.
   repeated FolderState folders = 2;
+  // The parent folders the sender has but has not finished its first scan
+  // of. They are left out of folders, so nothing is synced for them yet,
+  // and the receiver reports the sender as in its first scan rather than
+  // as not sharing them. A sender that does not set this field is read as
+  // having no folder in its first scan.
+  repeated string first_scan_folders = 3;
 }
 
 // FolderState is a parent folder the sender has, by its shared ID.

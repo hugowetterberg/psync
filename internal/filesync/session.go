@@ -104,6 +104,9 @@ type session struct {
 	// folder ID and project name.
 	remoteFolders map[string]bool
 	remote        map[projectKey]*peerv1.ProjectState
+	// remoteFirstScan holds the parent folders the peer's hello said it
+	// is still scanning for the first time.
+	remoteFirstScan map[string]bool
 
 	mu      sync.Mutex
 	closing bool
@@ -318,6 +321,10 @@ func (s *session) hello() (*peerv1.SyncHello, error) {
 		}
 
 		if !ready {
+			// Named, so that the peer can tell a first scan
+			// from a folder this machine does not have.
+			hello.FirstScanFolders = append(hello.FirstScanFolders, f.FolderID)
+
 			continue
 		}
 
@@ -375,6 +382,11 @@ func (s *session) onHello(h *peerv1.SyncHello) error {
 
 	s.remoteFolders = make(map[string]bool)
 	s.remote = make(map[projectKey]*peerv1.ProjectState)
+	s.remoteFirstScan = make(map[string]bool)
+
+	for _, id := range h.GetFirstScanFolders() {
+		s.remoteFirstScan[id] = true
+	}
 
 	for _, f := range h.GetFolders() {
 		s.remoteFolders[f.GetFolderId()] = true

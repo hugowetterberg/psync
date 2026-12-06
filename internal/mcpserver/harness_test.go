@@ -34,12 +34,27 @@ type peer struct {
 	root    string
 	folder  index.Folder
 	session *mcp.ClientSession
+	// opts are added to the daemon's options.
+	opts []daemontest.Option
+	// noWait: start does not wait for the first scan of the folder.
+	noWait bool
 }
 
 func startPeer(t *testing.T, name string) *peer {
 	t.Helper()
 
-	p := peer{t: t, name: name, root: filepath.Join(t.TempDir(), "tree-"+name)}
+	return startPeerWith(t, name, false)
+}
+
+// startPeerWith starts a peer with extra daemon options. Unless noWait is
+// set, it waits for the first scan of the folder.
+func startPeerWith(t *testing.T, name string, noWait bool, opts ...daemontest.Option) *peer {
+	t.Helper()
+
+	p := peer{
+		t: t, name: name, root: filepath.Join(t.TempDir(), "tree-"+name),
+		opts: opts, noWait: noWait,
+	}
 
 	must(t, os.MkdirAll(filepath.Join(p.root, project), 0o755))
 
@@ -59,10 +74,11 @@ func logLevel() slog.Level {
 func (p *peer) start(cfg config.Config) {
 	p.t.Helper()
 
-	p.Instance = daemontest.Start(p.t, p.name,
+	p.Instance = daemontest.Start(p.t, p.name, append([]daemontest.Option{
 		daemontest.WithConfig(cfg),
 		daemontest.WithLargeFileLimit(largeLimit),
-		daemontest.WithLogLevel(logLevel()))
+		daemontest.WithLogLevel(logLevel()),
+	}, p.opts...)...)
 
 	// The other peers know this one by its address.
 	p.Config.PeerAddr = p.PeerAddr()
@@ -89,12 +105,14 @@ func (p *peer) start(cfg config.Config) {
 	// and pick up changes the test means a tool to find.
 	p.Daemon.Sync().Wake()
 
-	eventually(p.t, p.name+"'s folder is ready", func() bool {
-		ready, err := p.Daemon.Sync().FolderReady(ctx, folderID)
-		must(p.t, err)
+	if !p.noWait {
+		eventually(p.t, p.name+"'s folder is ready", func() bool {
+			ready, err := p.Daemon.Sync().FolderReady(ctx, folderID)
+			must(p.t, err)
 
-		return ready
-	})
+			return ready
+		})
+	}
 
 	p.session = connect(p.t, p.MCPURL())
 }

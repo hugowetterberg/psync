@@ -63,7 +63,9 @@ func (s *StatusService) GetStatus(
 	}
 
 	for _, f := range rep.Folders {
-		fp := localv1.FolderStatus{FolderId: f.FolderID, Path: f.Path, Prepared: f.Prepared}
+		fp := localv1.FolderStatus{
+			FolderId: f.FolderID, Path: f.Path, Prepared: f.Prepared, FirstScan: f.FirstScan,
+		}
 
 		for _, p := range f.Projects {
 			fp.Projects = append(fp.Projects, projectStatusProto(p, rep.PeerNames))
@@ -131,11 +133,26 @@ func projectStatusProto(p status.ProjectStatus, names map[string]string) *localv
 	for _, pp := range p.Peers {
 		out.Peers = append(out.Peers, &localv1.ProjectPeer{
 			Id: pp.ID, Name: names[pp.ID], Connected: pp.Connected,
-			Shares: pp.Shares, InSync: pp.InSync,
+			Shares: pp.Shares, InSync: pp.InSync, State: projectPeerState(pp),
 		})
 	}
 
 	return &out
+}
+
+func projectPeerState(pp status.ProjectPeer) localv1.ProjectPeerState {
+	switch {
+	case !pp.Connected:
+		return localv1.ProjectPeerState_PROJECT_PEER_STATE_OFFLINE
+	case !pp.Shares:
+		return localv1.ProjectPeerState_PROJECT_PEER_STATE_NOT_SHARING
+	case pp.FirstScan:
+		return localv1.ProjectPeerState_PROJECT_PEER_STATE_FIRST_SCAN
+	case pp.InSync:
+		return localv1.ProjectPeerState_PROJECT_PEER_STATE_IN_SYNC
+	default:
+		return localv1.ProjectPeerState_PROJECT_PEER_STATE_SYNCING
+	}
 }
 
 func optTime(t time.Time) *timestamppb.Timestamp {
@@ -258,7 +275,7 @@ func summarize(rep *status.Report, pendingLarge int, ours peering.ProtocolRange)
 	res.Conflicts = count(len(rep.Conflicts))
 	res.PendingLargeFiles = count(pendingLarge)
 
-	var pendingPeers, paired, connected, upgrade, syncing, unprepared, demoted int
+	var pendingPeers, paired, connected, upgrade, syncing, unprepared, demoted, firstScan int
 
 	for _, p := range rep.Peers {
 		switch p.Peer.State() {
@@ -283,6 +300,10 @@ func summarize(rep *status.Report, pendingLarge int, ours peering.ProtocolRange)
 			unprepared++
 		}
 
+		if f.FirstScan {
+			firstScan++
+		}
+
 		for _, p := range f.Projects {
 			demoted += len(p.Demoted)
 
@@ -303,11 +324,12 @@ func summarize(rep *status.Report, pendingLarge int, ours peering.ProtocolRange)
 	res.SyncingProjects = count(syncing)
 	res.UnpreparedFolders = count(unprepared)
 	res.DemotedDirectories = count(demoted)
+	res.FirstScanFolders = count(firstScan)
 
 	switch {
 	case res.Conflicts > 0:
 		res.State = localv1.SyncState_SYNC_STATE_CONFLICTS
-	case res.SyncingProjects > 0:
+	case res.SyncingProjects > 0, res.FirstScanFolders > 0:
 		res.State = localv1.SyncState_SYNC_STATE_SYNCING
 	default:
 		res.State = localv1.SyncState_SYNC_STATE_SYNCED
