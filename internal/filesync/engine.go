@@ -43,7 +43,7 @@ const (
 	// DefaultFirstScanProgress is how often a running first scan logs
 	// its progress.
 	DefaultFirstScanProgress = 30 * time.Second
-	maintenanceInterval   = time.Hour
+	maintenanceInterval      = time.Hour
 )
 
 // Options configures an Engine.

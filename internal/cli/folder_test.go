@@ -131,9 +131,12 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 
 // A folder that Syncthing still manages is refused, whether the marker is
 // at its root, on a project or on an ancestor, until the marker is gone.
+//
+// Each case has its own daemon, started after the case's directory so
+// that it is stopped before the directory is removed: the folder joined
+// at the end is scanned, and a daemon still running would write .psync
+// into it while the cleanup removes it.
 func TestFolderRefusedWhileSyncthingManagesIt(t *testing.T) {
-	a := daemontest.Start(t, "a")
-
 	for _, tc := range []struct {
 		name   string
 		marker string
@@ -144,6 +147,7 @@ func TestFolderRefusedWhileSyncthingManagesIt(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			base := t.TempDir()
+			a := daemontest.Start(t, "a")
 			root := filepath.Join(base, "projects")
 			marker := filepath.Join(base, filepath.FromSlash(tc.marker))
 

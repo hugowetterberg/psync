@@ -133,9 +133,9 @@ func (m *Manager) runScan(
 	m.mu.Unlock()
 
 	var (
-		changes int
+		changes  int
 		firstErr error
-		demoted []scanner.Demotion
+		demoted  []scanner.Demotion
 	)
 
 	for _, dir := range dirs {

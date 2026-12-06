@@ -110,12 +110,12 @@ type conflictsView struct {
 	list     *picker[*localv1.Conflict]
 	resolved *widget.Check
 	// all mirrors resolved, for loading off the UI goroutine.
-	all    atomic.Bool
-	header   *widget.Label
-	diff     *widget.TextGrid
-	buttons  []*widget.Button
-	names    map[string]string
-	detail   *localv1.GetConflictResponse
+	all     atomic.Bool
+	header  *widget.Label
+	diff    *widget.TextGrid
+	buttons []*widget.Button
+	names   map[string]string
+	detail  *localv1.GetConflictResponse
 }
 
 var (

@@ -967,4 +967,3 @@ func joinRel(dir, name string) string {
 
 	return path.Join(dir, name)
 }
-

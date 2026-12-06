@@ -10,7 +10,11 @@ one. What the system is and how its packages fit together is in
 go vet ./...          # also the compile check; never build binaries into the tree
 go test ./...
 golangci-lint run
+gofmt -l .            # must print nothing
 ```
+
+`golangci-lint run` does not check formatting, so a file can pass it
+unformatted; `gofmt -l .` is the check that catches it.
 
 `CGO_ENABLED=0 go build -o /dev/null ./cmd/psync` must keep working: the
 daemon and CLI are pure Go. Only `cmd/psync-app` (the desktop app) may use
@@ -293,6 +297,11 @@ on it:
   that makes the first scan slow, and `convergeExcept` compares the trees
   without the paths it is told to skip. A peer keeps its port across
   restarts, because the others know it by address.
+- **A path leaves the tree before its batch commits.** A deletion or an
+  overwrite renames the old file into the trash, and the trash row,
+  like the index row, lands in the batch's commit after the flush. A
+  test waits for the record it is about to read (the trash listing, the
+  index entry), never for the file to disappear.
 - `PSYNC_TEST_DEBUG=1` shows debug logs, including how long each step of
   every applied batch took.
 - `TestManySmallFilesThroughput` reports throughput; `PSYNC_BENCH_FILES`
@@ -503,6 +512,12 @@ Instances stop when the test ends, or with `Stop()`.
   let the peers settle on the previous version first: a peer fetching the
   old version finds it changed and makes the engine rescan that
   directory, which takes the change before the scan the test calls.
+- **A daemon must stop before the directories it works in are removed.**
+  Cleanups run last-registered first, so take a test's `t.TempDir()`
+  before `daemontest.Start`, in the same test or subtest, whenever the
+  daemon is given a folder there. A daemon shared by subtests outlives
+  their temporary directories, and its scans write `.psync` into one
+  while the cleanup removes it.
 - A test that replaces the migrations keeps the real ones and adds to
   them: the daemon needs its schema to start.
 - Extend `daemontest` with options as subsystems arrive (listener addresses,
@@ -519,8 +534,8 @@ Instances stop when the test ends, or with `Stop()`.
   the headless peer through remote admin (`targets` in
   `harness_test.go`). `appui` only wires widgets to those methods.
 - **Approving a peer, granting admin and opting out of a project take an
-  `app.Confirmer`**, which the GUI answers with a dialog. Never pass one that answers by itself
-  outside tests.
+  `app.Confirmer`**, which the GUI answers with a dialog. Never pass one
+  that answers by itself outside tests.
 - **Admin is granted only locally**: `Session` refuses `GrantAdmin`,
   `RevokeAdmin` and the grant flags on a peer with `app.ErrLocalOnly`
   before calling, and the daemon refuses them too.
@@ -582,6 +597,13 @@ When a merge conflicts:
   start, stop and close block.
 - Two branches can each add a package-level name to the same package
   without a textual conflict; `go vet ./...` finds the clash.
+- A branch that adds a field to a local API message, such as a state
+  that replaces booleans, updates the readers of that message on its own
+  branch only. After the merge, find the readers the other branch added
+  (`grep` for the message's getters) and move them onto the new field,
+  keeping the fallback for an older daemon, in a commit of its own.
+- `gofmt -l .` after the merge: a branch can bring in an unformatted file
+  without anything failing.
 - Two branches can each raise `peering.ProtocolMax` to the same number
   without a textual conflict. Give the later one the next version, and
   move its subsystem's `MinProtocol` with it.

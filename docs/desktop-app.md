@@ -44,7 +44,8 @@ when there are unresolved conflicts, and grey when the daemon is not
 running. The menu lists what needs attention (conflicts, pairing
 requests, large files waiting for an approval, projects syncing, parent
 folders in their first scan, peers that need an upgrade, parent folders
-whose disk is missing) and opens the window on the matching tab.
+whose disk is missing) and opens the window on the matching tab: the
+lines about projects and parent folders open Projects.
 
 The tray polls the daemon's `StatusService.GetSyncSummary`, which is
 cheap: unlike `GetStatus` it does not look for stale locks. A change shows
@@ -75,8 +76,11 @@ except that admin is granted and revoked only on the machine itself.
   manages, show under the tabs.
 - **Projects**: every project of every parent folder, with the columns of
   `psync status`: the activity state, how long it has been in it, when a
-  resting project is next scanned, how far each peer is with it, and its
-  unresolved conflicts. Opt out moves the machine's copy to the trash and
+  resting project is next scanned, how far each peer is with it (offline,
+  opted out, first scan, syncing or in sync, the words `psync status`
+  uses), and its unresolved conflicts. A peer reads first scan while the
+  first scan of the project's parent folder is running here or on the
+  peer; a daemon too old to report that shows syncing instead. Opt out moves the machine's copy to the trash and
   stops syncing it, after a click in a dialog saying so; the peers keep
   theirs. Opt in takes part again, restoring the copy from the trash
   within 30 days.

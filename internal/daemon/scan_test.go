@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/hugowetterberg/psync/internal/daemontest"
 	"github.com/hugowetterberg/psync/internal/scanner"
@@ -11,6 +12,11 @@ import (
 
 // Two daemons in one process scan their own copies of a parent folder into
 // their own indexes.
+//
+// The file sync engine runs a folder's first scan itself, so the test
+// waits for it (Sync().FolderReady) instead of racing it with a scan of
+// its own: whichever ran first would find the file, and the other
+// nothing.
 func TestDaemonsScanTheirOwnFolders(t *testing.T) {
 	for _, name := range []string{"a", "b"} {
 		inst := daemontest.Start(t, name)
@@ -38,14 +44,59 @@ func TestDaemonsScanTheirOwnFolders(t *testing.T) {
 			t.Fatal(err)
 		}
 
+		inst.Daemon.Sync().Wake()
+
+		deadline := time.Now().Add(10 * time.Second)
+
+		for {
+			ready, err := inst.Daemon.Sync().FolderReady(ctx, "shared")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if ready {
+				break
+			}
+
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: the first scan did not finish", name)
+			}
+
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		projects, err := inst.Daemon.Index().Projects(ctx, f.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(projects) != 1 || projects[0].Name != "proj" {
+			t.Fatalf("%s: projects %+v", name, projects)
+		}
+
+		entries, err := inst.Daemon.Index().Entries(ctx, projects[0].ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(entries) != 1 {
+			t.Errorf("%s: index holds %d entries, want only %s.txt", name, len(entries), name)
+		}
+
+		if e, ok := entries[name+".txt"]; !ok || e.Deleted {
+			t.Errorf("%s: %s.txt not indexed: %+v", name, name, entries)
+		}
+
+		// A scan after the first finds nothing new.
 		res, err := inst.Daemon.Scanner().ScanFolder(ctx, f)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if len(res.Projects) != 1 || len(res.Projects[0].Changes) != 1 ||
-			res.Projects[0].Changes[0].Path != name+".txt" {
-			t.Errorf("%s: scan result %+v", name, res.Projects)
+		for _, p := range res.Projects {
+			if len(p.Changes) != 0 {
+				t.Errorf("%s: rescan found changes %+v", name, p.Changes)
+			}
 		}
 	}
 }

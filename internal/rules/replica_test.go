@@ -558,4 +558,3 @@ VALUES ('old', 'ignore', 'global', 1, '*.bak', '2026-01-01T00:00:00Z')`)
 		t.Fatalf("old rule did not replicate: %v", b.patterns())
 	}
 }
-

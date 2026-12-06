@@ -603,7 +603,7 @@ func TestScanRejectsUnsafePaths(t *testing.T) {
 	reasons := map[string]error{
 		".GIT":        pathsafe.ErrGitVariant,
 		"sub/.Git":    pathsafe.ErrGitVariant,
-		".gi\u200ct":       pathsafe.ErrGitVariant,
+		".gi\u200ct":  pathsafe.ErrGitVariant,
 		"bad\xffname": pathsafe.ErrInvalidUTF8,
 		"fifo":        pathsafe.ErrNotRegular,
 		"sock":        pathsafe.ErrNotRegular,

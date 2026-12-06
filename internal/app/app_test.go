@@ -377,14 +377,24 @@ func TestTrash(t *testing.T) {
 		must(t, os.Remove(m.other.path("notes.txt")))
 		m.other.settle()
 
-		eventually(t, "the machine deletes notes.txt", func() bool {
-			_, ok := m.read("notes.txt")
+		// The file leaves the tree when the apply renames it into the
+		// trash, but its trash row is committed with the rest of the
+		// batch, after the flush. So wait for the row, not for the file
+		// to go.
+		var items []*localv1.TrashItem
 
-			return !ok
+		eventually(t, "notes.txt is in the trash", func() bool {
+			var err error
+
+			items, err = m.session.Trash(ctx)
+			must(t, err)
+
+			return len(items) > 0
 		})
 
-		items, err := m.session.Trash(ctx)
-		must(t, err)
+		if _, ok := m.read("notes.txt"); ok {
+			t.Error("notes.txt is in the trash and still in the tree")
+		}
 
 		if len(items) != 1 || items[0].GetPath() != "notes.txt" || items[0].GetPeer() != m.other.ID() ||
 			items[0].GetReason() != "deleted" || items[0].GetRestorePath() != m.path("notes.txt") ||
