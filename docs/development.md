@@ -39,8 +39,16 @@ directories:
 - `internal/cli`: the command tree (urfave/cli v3). One function per
   command, returning `*cli.Command`, wired into `Command()`.
 - `internal/config`: locating an instance (state, config, socket).
+- `internal/identity`: the machine's key, certificate and fingerprint.
+- `internal/peering`: the peer listener, pairing, the peer rows and the
+  connection loop.
 - `internal/daemon`: the daemon's lifecycle. Subsystems hang off `Daemon`
-  and are started in `Open` and stopped in `Close`.
+  and are started in `Open` and stopped in `Close`. Each one shares the
+  daemon's single `*sql.DB`, is exposed through an accessor
+  (`Daemon.Index()`, `Scanner()`, `Peers()`) for tests and later
+  subsystems, and takes its tuning through one field on `daemon.Options`
+  (`ScannerOptions`, `Peering`) rather than through new `Open` arguments.
+  `Close` stops subsystems before closing the database.
 - `internal/db`: the SQLite database and its migrations.
 - `internal/index`: the local index of parent folders, projects and their
   entries (files, directories, symlinks, tombstones).
@@ -74,12 +82,16 @@ global, on the root command:
   then `psync.sock` in the state directory. The socket directory is kept at
   `0700` and the socket at `0600`.
 
-Listener addresses, when they arrive, follow the same pattern and these
-names, so that tests can put each instance on its own ports (`127.0.0.1:0`
-works for tests that read the bound address back from the daemon):
+Listener addresses follow the same pattern and these names, so that tests
+can put each instance on its own ports (`127.0.0.1:0` works for tests that
+read the bound address back from the daemon). They are flags of
+`psync daemon`, not global ones, and land in `config.Config`:
 
 - `--mcp-addr`, `PSYNC_MCP_ADDR`: default `127.0.0.1:8485`.
-- `--peer-addr`, `PSYNC_PEER_ADDR`: default `:8486`.
+- `--peer-addr`, `PSYNC_PEER_ADDR`: default `:8486` (`config.PeerAddr`).
+
+Any test that starts a daemon through the CLI passes
+`--peer-addr 127.0.0.1:0`, so it never collides with a real daemon.
 
 Parent folders are registered in the database rather than in flags, so a
 test instance gets its own folders by having its own state directory.
@@ -190,6 +202,17 @@ Test upgrades with `db.OpenOptions.Migrations` or
   `connect.CallInfoForHandlerContext`.
 - Every Connect handler sets `connect.WithReadMaxBytes`; Connect has no
   default limit.
+- The peer API (`internal/peering`) is HTTP/2 over TLS 1.3 with keepalive
+  pings. Each peer service is mounted behind its own authorization
+  middleware in `peering.Service.Handler`: `PairingService` is open to any
+  certificate, everything else goes through `requireApproved`, which reads
+  the database on every call. A new peer service gets its own
+  middleware; the caller's identity is `peering.CallerFromContext`.
+- `PairingService` is how peers that cannot otherwise talk learn of each
+  other, so it never changes incompatibly, whatever the protocol version.
+- The peer protocol range is `peering.ProtocolMin`..`ProtocolMax`. Raise
+  `ProtocolMax` when a peer API change needs both sides to know about it,
+  and `ProtocolMin` only when dropping support for an old version.
 - The local API (unix socket, plain HTTP/1.1) keeps to unary and
   server-streaming RPCs. Register its services on the mux in
   `daemon.listen`, and add a client to `localapi.Clients`.
@@ -216,6 +239,15 @@ Instances stop when the test ends, or with `Stop()`.
   `a.Stop()`.
 - `daemontest.Open` opens without serving, for tests that expect startup to
   fail.
+- Peer listeners bind `127.0.0.1:0`; `inst.PeerAddr()` and `inst.ID()`
+  give the bound address and the identity. `daemontest.WithPeering`
+  tunes the peer service (protocol range, pairing limits, intervals), and
+  `daemontest.Pair(t, a, b)` pairs two instances through their local APIs
+  as a user would. `inst.Daemon.Peers().Wake()` runs the connection loop
+  now instead of waiting for its interval.
+- CLI commands that need a terminal take it from the command's `Reader`;
+  tests run them with `cli.MainWithInput`, and confirm prompts on a
+  pseudo-terminal (`openPTY` in `internal/cli/peer_test.go`).
 - Extend `daemontest` with options as subsystems arrive (listener addresses,
   parent folders, pairing two instances), rather than repeating setup in
   each test.

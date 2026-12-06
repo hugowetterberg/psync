@@ -23,6 +23,14 @@ type DaemonInfo struct {
 	ConfigDir     string
 	SchemaVersion string
 	Started       time.Time
+	// ID is the machine's peer identity, its certificate fingerprint.
+	ID string
+	// Name is announced to peers.
+	Name string
+	// PeerAddress is where the peer listener is bound.
+	PeerAddress string
+	ProtocolMin uint32
+	ProtocolMax uint32
 }
 
 // DaemonService implements localv1connect.DaemonServiceHandler.
@@ -48,5 +56,10 @@ func (s *DaemonService) GetInfo(
 		ConfigDir:     s.info.ConfigDir,
 		SchemaVersion: s.info.SchemaVersion,
 		Started:       timestamppb.New(s.info.Started),
+		Id:            s.info.ID,
+		Name:          s.info.Name,
+		PeerAddress:   s.info.PeerAddress,
+		ProtocolMin:   s.info.ProtocolMin,
+		ProtocolMax:   s.info.ProtocolMax,
 	}, nil
 }

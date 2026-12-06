@@ -26,6 +26,7 @@ func TestDefaults(t *testing.T) {
 		StateDir:   "/xdg/state/psync",
 		ConfigDir:  "/xdg/config/psync",
 		SocketPath: "/run/user/1000/psync/psync.sock",
+		PeerAddr:   config.DefaultPeerAddr,
 	}
 	if cfg != want {
 		t.Fatalf("got %+v, want %+v", cfg, want)
@@ -49,6 +50,7 @@ func TestFallbacks(t *testing.T) {
 		StateDir:   filepath.Join(home, ".local/state/psync"),
 		ConfigDir:  filepath.Join(home, ".config/psync"),
 		SocketPath: filepath.Join(home, ".local/state/psync/psync.sock"),
+		PeerAddr:   config.DefaultPeerAddr,
 	}
 	if cfg != want {
 		t.Fatalf("got %+v, want %+v", cfg, want)

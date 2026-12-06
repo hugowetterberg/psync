@@ -14,7 +14,9 @@ import (
 
 	"github.com/hugowetterberg/psync/internal/config"
 	"github.com/hugowetterberg/psync/internal/daemon"
+	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 	"github.com/hugowetterberg/psync/internal/localapi"
+	"github.com/hugowetterberg/psync/internal/peering"
 )
 
 // Instance is a daemon running in the test process.
@@ -37,6 +39,7 @@ type setup struct {
 	cfg        config.Config
 	migrations fs.FS
 	level      slog.Level
+	peering    peering.Options
 }
 
 // WithConfig sets locations explicitly. Fields left empty get fresh
@@ -51,14 +54,21 @@ func WithMigrations(fsys fs.FS) Option {
 	return func(s *setup) { s.migrations = fsys }
 }
 
+// WithPeering tunes the peer service (see daemon.Options.Peering). The
+// instance's name is used as the peer name unless opts sets one.
+func WithPeering(opts peering.Options) Option {
+	return func(s *setup) { s.peering = opts }
+}
+
 // WithLogLevel sets the level of the test log output. Defaults to debug.
 func WithLogLevel(l slog.Level) Option {
 	return func(s *setup) { s.level = l }
 }
 
-// NewConfig returns a configuration with fresh temporary directories. The
-// socket lives under os.TempDir rather than t.TempDir, because unix socket
-// paths are limited to 107 bytes and test names make t.TempDir long.
+// NewConfig returns a configuration with fresh temporary directories, and
+// the peer listener on a free loopback port. The socket lives under
+// os.TempDir rather than t.TempDir, because unix socket paths are limited
+// to 107 bytes and test names make t.TempDir long.
 func NewConfig(t testing.TB) config.Config {
 	t.Helper()
 
@@ -75,6 +85,7 @@ func NewConfig(t testing.TB) config.Config {
 		StateDir:   filepath.Join(base, "state"),
 		ConfigDir:  filepath.Join(base, "config"),
 		SocketPath: filepath.Join(sockDir, config.SocketName),
+		PeerAddr:   "127.0.0.1:0",
 	}
 }
 
@@ -111,6 +122,15 @@ func Open(t testing.TB, name string, opts ...Option) (*daemon.Daemon, config.Con
 		cfg.SocketPath = fresh.SocketPath
 	}
 
+	if cfg.PeerAddr == "" {
+		cfg.PeerAddr = fresh.PeerAddr
+	}
+
+	peerOpts := s.peering
+	if peerOpts.Name == "" {
+		peerOpts.Name = name
+	}
+
 	cfg, err := cfg.Resolve()
 	if err != nil {
 		t.Fatalf("resolve config: %v", err)
@@ -120,6 +140,7 @@ func Open(t testing.TB, name string, opts ...Option) (*daemon.Daemon, config.Con
 		Config:     cfg,
 		Logger:     Logger(t, name, s.level),
 		Migrations: s.migrations,
+		Peering:    peerOpts,
 	})
 	if err != nil {
 		return nil, cfg, err
@@ -184,4 +205,52 @@ func (inst *Instance) Stop() error {
 	}
 
 	return err
+}
+
+// PeerAddr is the address the instance's peer listener is bound to.
+func (inst *Instance) PeerAddr() string {
+	return inst.Daemon.Peers().Addr().String()
+}
+
+// ID is the instance's peer identity.
+func (inst *Instance) ID() string {
+	return inst.Daemon.Peers().ID()
+}
+
+// Pair pairs a and b the way a user would: a probes b's address and pins
+// the fingerprint found there, then b accepts a's pending request. It
+// fails the test unless both end up paired.
+func Pair(t testing.TB, a, b *Instance) {
+	t.Helper()
+
+	ctx := t.Context()
+
+	probe, err := a.Client.Peers.ProbePeer(ctx, &localv1.ProbePeerRequest{
+		Addresses: []string{b.PeerAddr()},
+	})
+	if err != nil {
+		t.Fatalf("%s probes %s: %v", a.Name, b.Name, err)
+	}
+
+	if probe.GetId() != b.ID() {
+		t.Fatalf("%s found %s at %s, want %s", a.Name, probe.GetId(), b.PeerAddr(), b.ID())
+	}
+
+	_, err = a.Client.Peers.AddPeer(ctx, &localv1.AddPeerRequest{
+		Addresses: []string{b.PeerAddr()},
+		Id:        probe.GetId(),
+	})
+	if err != nil {
+		t.Fatalf("%s adds %s: %v", a.Name, b.Name, err)
+	}
+
+	res, err := b.Client.Peers.AcceptPeer(ctx, &localv1.AcceptPeerRequest{Id: a.ID()})
+	if err != nil {
+		t.Fatalf("%s accepts %s: %v", b.Name, a.Name, err)
+	}
+
+	if res.GetPeer().GetState() != localv1.PeerState_PEER_STATE_PAIRED {
+		t.Fatalf("%s sees %s as %v after accepting: %s", b.Name, a.Name,
+			res.GetPeer().GetState(), res.GetPeer().GetLastError())
+	}
 }

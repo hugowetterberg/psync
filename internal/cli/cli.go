@@ -22,7 +22,9 @@ import (
 	"github.com/hugowetterberg/psync/internal/db"
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 	"github.com/hugowetterberg/psync/internal/localapi"
+	"github.com/hugowetterberg/psync/internal/identity"
 	"github.com/hugowetterberg/psync/internal/logging"
+	"github.com/hugowetterberg/psync/internal/peering"
 	"github.com/hugowetterberg/psync/internal/systemd"
 	"github.com/hugowetterberg/psync/internal/version"
 	"github.com/urfave/cli/v3"
@@ -30,7 +32,16 @@ import (
 
 // Main runs the command line and returns the process exit status.
 func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	return MainWithInput(ctx, args, os.Stdin, stdout, stderr)
+}
+
+// MainWithInput is Main with standard input given explicitly. Commands
+// that approve a peer confirm on stdin, and only if it is a terminal.
+func MainWithInput(
+	ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer,
+) int {
 	cmd := Command()
+	cmd.Reader = stdin
 	cmd.Writer = stdout
 	cmd.ErrWriter = stderr
 
@@ -77,6 +88,7 @@ func Command() *cli.Command {
 		Commands: []*cli.Command{
 			daemonCommand(),
 			infoCommand(),
+			peerCommand(),
 			systemdCommand(),
 		},
 	}
@@ -98,6 +110,23 @@ func daemonCommand() *cli.Command {
 		Name:  "daemon",
 		Usage: "run the psync daemon",
 		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:    "peer-addr",
+				Usage:   "address the peer listener binds",
+				Value:   config.DefaultPeerAddr,
+				Sources: cli.EnvVars(config.EnvPeerAddr),
+			},
+			&cli.StringFlag{
+				Name:    "name",
+				Usage:   "name announced to peers (default: the host name)",
+				Sources: cli.EnvVars("PSYNC_NAME"),
+			},
+			&cli.StringSliceFlag{
+				Name: "peer-announce",
+				Usage: "addresses (host:port) announced to peers instead of the " +
+					"listener's interface addresses",
+				Sources: cli.EnvVars("PSYNC_PEER_ANNOUNCE"),
+			},
 			&cli.StringFlag{
 				Name:    "log-format",
 				Usage:   "auto, journal, text or json; auto uses the journal under systemd",
@@ -143,12 +172,18 @@ func runDaemon(ctx context.Context, cmd *cli.Command) (outErr error) {
 		return err
 	}
 
+	cfg.PeerAddr = cmd.String("peer-addr")
+
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	d, err := daemon.Open(ctx, daemon.Options{
 		Config: cfg,
 		Logger: logger,
+		Peering: peering.Options{
+			Name:     cmd.String("name"),
+			Announce: cmd.StringSlice("peer-announce"),
+		},
 	})
 	if err != nil {
 		return err
@@ -186,10 +221,13 @@ func infoCommand() *cli.Command {
 			w := cmd.Root().Writer
 
 			_, err = fmt.Fprintf(w,
-				"version:        %s\npid:            %d\nstate dir:      %s\nconfig dir:     %s\nschema version: %s\nstarted:        %s\n",
+				"version:        %s\npid:            %d\nstate dir:      %s\nconfig dir:     %s\nschema version: %s\nstarted:        %s\n"+
+					"name:           %s\nfingerprint:    %s\npeer address:   %s\nprotocol:       %s\n",
 				info.GetVersion(), info.GetPid(), info.GetStateDir(),
 				info.GetConfigDir(), info.GetSchemaVersion(),
-				info.GetStarted().AsTime().Local().Format(time.RFC3339))
+				info.GetStarted().AsTime().Local().Format(time.RFC3339),
+				info.GetName(), identity.Format(info.GetId()), info.GetPeerAddress(),
+				protocolRange(info.GetProtocolMin(), info.GetProtocolMax()))
 			if err != nil {
 				return fmt.Errorf("write output: %w", err)
 			}

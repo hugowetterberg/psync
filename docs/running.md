@@ -57,8 +57,10 @@ Outside systemd, `psync daemon` logs text to stderr. `--log-format`
 ## Files
 
 - **State**: `$XDG_STATE_HOME/psync`, or `~/.local/state/psync`, mode
-  `0700`. It holds the database `psync.db`, the lock file `psync.lock`, and
-  `backups/`. Override with `--state-dir` or `PSYNC_STATE_DIR`.
+  `0700`. It holds the database `psync.db`, the lock file `psync.lock`,
+  `backups/`, and the machine's identity: the private key `identity.key`
+  (mode `0600`) and its self-signed certificate `identity.crt`. Override
+  with `--state-dir` or `PSYNC_STATE_DIR`.
 - **Configuration**: `~/.config/psync`. Override with `--config-dir` or
   `PSYNC_CONFIG_DIR`.
 - **Local API socket**: `$XDG_RUNTIME_DIR/psync/psync.sock`, or
@@ -67,8 +69,73 @@ Outside systemd, `psync daemon` logs text to stderr. `--log-format`
 
 Only one daemon can use a state directory at a time.
 
-`psync info` asks the running daemon for its version, directories and
-schema version.
+`psync info` asks the running daemon for its version, directories, schema
+version, and its peer identity: name, fingerprint, peer address and
+protocol versions.
+
+## Pairing machines
+
+Each machine is identified by a fingerprint, the SHA-256 of its
+certificate's public key, shown by `psync info` in blocks of four
+characters. Losing `identity.key` gives the machine a new identity, and
+its peers have to pair with it again.
+
+Pairing is mutual and needs both machines. On machine A:
+
+```
+psync peer add 192.168.1.20 laptop.tailnet.ts.net
+```
+
+`add` takes one or more addresses (LAN IPs, Tailscale IPs or MagicDNS
+names, with an optional `:port`, default 8486), connects to the first that
+answers, and shows the fingerprint it presents. Compare it with `psync info`
+on B, or pass it with `--id` to have it checked, then confirm. A pins that
+fingerprint, approves B, and sends B a pairing request. On B:
+
+```
+psync peer list
+psync peer accept <id>
+```
+
+`accept` takes the ID or any unique prefix of four characters or more, as
+`peer list` shows it. Once B accepts, the two machines exchange their
+addresses and remember the one that worked; `peer list` shows them as
+`paired`.
+
+`add` and `accept` approve a peer, and an approved peer can run code as you
+(it can write git hooks and configuration), so both ask for confirmation
+and refuse to run unless standard input is a terminal. An agent's shell has
+no terminal. This is a speed bump for a process running as you, not a wall:
+it cannot tell a person from a program that allocates a terminal.
+
+`psync peer forget <id>` removes a peer or declines a pending request. A
+forgotten peer that still has this machine approved will ask to pair again
+on its next connection, which shows as a new pending request.
+
+### The peer listener
+
+The daemon listens for peers on `:8486`, every interface, so a Tailscale
+address that appears after startup works without a restart. Override it
+with `psync daemon --peer-addr` or `PSYNC_PEER_ADDR`. Peers are told the
+listener's interface addresses (loopback and link-local excluded); replace
+that list with `--peer-announce` or `PSYNC_PEER_ANNOUNCE` when they can only
+reach this machine through an address it doesn't have, such as a port
+forward. `--name` or `PSYNC_NAME` sets the name peers see, by default the
+host name.
+
+The listener speaks HTTP/2 over TLS 1.3 and accepts any client certificate,
+so that an unknown machine can ask to pair. An unknown certificate can only
+reach the pairing request, which is rate limited per source address and in
+total, and refused once 16 requests are pending. A request not accepted
+within 7 days is dropped when the next one arrives. Everything else requires a peer approved on this
+machine, checked on every call.
+
+### Protocol versions
+
+Each daemon speaks a range of peer protocol versions, and two peers use the
+highest version both speak. When the ranges don't overlap, pairing still
+works but nothing else will, and `psync peer list` shows the peer as
+needing an upgrade, saying which side is behind.
 
 ## Upgrades and the database schema
 

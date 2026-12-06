@@ -23,8 +23,10 @@ import (
 	"github.com/hugowetterberg/psync/internal/config"
 	"github.com/hugowetterberg/psync/internal/db"
 	"github.com/hugowetterberg/psync/internal/gen/psync/local/v1/localv1connect"
+	"github.com/hugowetterberg/psync/internal/identity"
 	"github.com/hugowetterberg/psync/internal/index"
 	"github.com/hugowetterberg/psync/internal/localapi"
+	"github.com/hugowetterberg/psync/internal/peering"
 	"github.com/hugowetterberg/psync/internal/rules"
 	"github.com/hugowetterberg/psync/internal/scanner"
 	"github.com/hugowetterberg/psync/internal/version"
@@ -44,6 +46,11 @@ type Options struct {
 	Migrations fs.FS
 	// ScannerOptions configure the scanner, such as its rate limits.
 	ScannerOptions []scanner.Option
+	// Peering tunes the peer service: name, announced addresses,
+	// protocol range, pairing limits and intervals. Identity, DB, Logger
+	// and ListenAddr are filled in by Open, the last from
+	// Config.PeerAddr.
+	Peering peering.Options
 }
 
 // Daemon is an opened psync daemon, ready to serve.
@@ -56,6 +63,8 @@ type Daemon struct {
 	listener net.Listener
 	server   *http.Server
 	info     localapi.DaemonInfo
+	identity *identity.Identity
+	peers    *peering.Service
 
 	index   *index.Index
 	rules   *rules.Store
@@ -124,6 +133,22 @@ func Open(ctx context.Context, opts Options) (_ *Daemon, outErr error) {
 	d.scanner = scanner.New(d.index, d.rules,
 		append([]scanner.Option{scanner.WithLogger(logger)}, opts.ScannerOptions...)...)
 
+	d.identity, err = identity.LoadOrCreate(cfg.StateDir)
+	if err != nil {
+		return nil, fmt.Errorf("load machine identity: %w", err)
+	}
+
+	peerOpts := opts.Peering
+	peerOpts.Identity = d.identity
+	peerOpts.DB = conn
+	peerOpts.Logger = logger
+	peerOpts.ListenAddr = cfg.PeerAddr
+
+	d.peers, err = peering.New(ctx, peerOpts)
+	if err != nil {
+		return nil, err
+	}
+
 	d.info = localapi.DaemonInfo{
 		Version:       version.Get(),
 		PID:           os.Getpid(),
@@ -131,6 +156,11 @@ func Open(ctx context.Context, opts Options) (_ *Daemon, outErr error) {
 		ConfigDir:     cfg.ConfigDir,
 		SchemaVersion: res.SchemaVersion,
 		Started:       time.Now(),
+		ID:            d.identity.ID,
+		Name:          d.peers.Name(),
+		PeerAddress:   d.peers.Addr().String(),
+		ProtocolMin:   d.peers.Protocols().Min,
+		ProtocolMax:   d.peers.Protocols().Max,
 	}
 
 	err = d.listen(ctx)
@@ -143,6 +173,8 @@ func Open(ctx context.Context, opts Options) (_ *Daemon, outErr error) {
 		"state_dir", cfg.StateDir,
 		"config_dir", cfg.ConfigDir,
 		"socket", cfg.SocketPath,
+		"peer_addr", d.peers.Addr().String(),
+		"id", d.identity.ID,
 		"schema_version", res.SchemaVersion,
 		"migrations_applied", len(res.Applied))
 
@@ -232,6 +264,8 @@ func (d *Daemon) listen(ctx context.Context) error {
 
 	mux.Handle(localv1connect.NewDaemonServiceHandler(
 		localapi.NewDaemonService(d.info), handlerOpts...))
+	mux.Handle(localv1connect.NewPeerServiceHandler(
+		localapi.NewPeerService(d.peers), handlerOpts...))
 
 	d.server = &http.Server{
 		Handler:           mux,
@@ -267,13 +301,18 @@ func (d *Daemon) Config() config.Config {
 	return d.cfg
 }
 
+// Peers is the daemon's peer service.
+func (d *Daemon) Peers() *peering.Service {
+	return d.peers
+}
+
 // Info describes the daemon as the local API reports it.
 func (d *Daemon) Info() localapi.DaemonInfo {
 	return d.info
 }
 
-// Serve serves the local API until ctx is cancelled, then shuts down and
-// closes the daemon.
+// Serve serves the local API and the peer listener until ctx is
+// cancelled, then shuts down and closes the daemon.
 func (d *Daemon) Serve(ctx context.Context) error {
 	errc := make(chan error, 1)
 
@@ -281,11 +320,22 @@ func (d *Daemon) Serve(ctx context.Context) error {
 		errc <- d.server.Serve(d.listener)
 	}()
 
+	peerCtx, stopPeers := context.WithCancel(ctx)
+	defer stopPeers()
+
+	peerErr := make(chan error, 1)
+
+	go func() {
+		peerErr <- d.peers.Serve(peerCtx)
+	}()
+
 	var serveErr error
 
 	select {
 	case <-ctx.Done():
 	case serveErr = <-errc:
+	case serveErr = <-peerErr:
+		peerErr <- nil
 	}
 
 	d.logger.Info("daemon stopping")
@@ -298,10 +348,17 @@ func (d *Daemon) Serve(ctx context.Context) error {
 		d.logger.Warn("local API did not shut down cleanly", "err", err)
 	}
 
+	stopPeers()
+
+	err = <-peerErr
+	if err != nil {
+		d.logger.Warn("peer listener did not shut down cleanly", "err", err)
+	}
+
 	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 		_ = d.Close()
 
-		return fmt.Errorf("serve local API: %w", serveErr)
+		return fmt.Errorf("serve: %w", serveErr)
 	}
 
 	return d.Close()
@@ -320,6 +377,10 @@ func (d *Daemon) Close() error {
 		if d.listener != nil {
 			errs = append(errs, ignoreClosed(d.listener.Close()))
 			_ = os.Remove(d.cfg.SocketPath)
+		}
+
+		if d.peers != nil {
+			errs = append(errs, d.peers.Close())
 		}
 
 		if d.db != nil {

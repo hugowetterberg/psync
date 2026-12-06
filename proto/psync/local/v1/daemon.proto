@@ -28,4 +28,13 @@ message GetInfoResponse {
   string schema_version = 5;
   // When the daemon started.
   google.protobuf.Timestamp started = 6;
+  // Certificate fingerprint identifying this machine to its peers.
+  string id = 7;
+  // Name this machine announces to its peers.
+  string name = 8;
+  // Address the peer listener is bound to.
+  string peer_address = 9;
+  // Peer protocol versions this daemon speaks.
+  uint32 protocol_min = 10;
+  uint32 protocol_max = 11;
 }

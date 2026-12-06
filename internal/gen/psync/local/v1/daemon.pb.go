@@ -71,7 +71,16 @@ type GetInfoResponse struct {
 	// ID of the newest applied schema migration.
 	SchemaVersion string `protobuf:"bytes,5,opt,name=schema_version,json=schemaVersion,proto3" json:"schema_version,omitempty"`
 	// When the daemon started.
-	Started       *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=started,proto3" json:"started,omitempty"`
+	Started *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=started,proto3" json:"started,omitempty"`
+	// Certificate fingerprint identifying this machine to its peers.
+	Id string `protobuf:"bytes,7,opt,name=id,proto3" json:"id,omitempty"`
+	// Name this machine announces to its peers.
+	Name string `protobuf:"bytes,8,opt,name=name,proto3" json:"name,omitempty"`
+	// Address the peer listener is bound to.
+	PeerAddress string `protobuf:"bytes,9,opt,name=peer_address,json=peerAddress,proto3" json:"peer_address,omitempty"`
+	// Peer protocol versions this daemon speaks.
+	ProtocolMin   uint32 `protobuf:"varint,10,opt,name=protocol_min,json=protocolMin,proto3" json:"protocol_min,omitempty"`
+	ProtocolMax   uint32 `protobuf:"varint,11,opt,name=protocol_max,json=protocolMax,proto3" json:"protocol_max,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -148,12 +157,47 @@ func (x *GetInfoResponse) GetStarted() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *GetInfoResponse) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *GetInfoResponse) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *GetInfoResponse) GetPeerAddress() string {
+	if x != nil {
+		return x.PeerAddress
+	}
+	return ""
+}
+
+func (x *GetInfoResponse) GetProtocolMin() uint32 {
+	if x != nil {
+		return x.ProtocolMin
+	}
+	return 0
+}
+
+func (x *GetInfoResponse) GetProtocolMax() uint32 {
+	if x != nil {
+		return x.ProtocolMax
+	}
+	return 0
+}
+
 var File_psync_local_v1_daemon_proto protoreflect.FileDescriptor
 
 const file_psync_local_v1_daemon_proto_rawDesc = "" +
 	"\n" +
 	"\x1bpsync/local/v1/daemon.proto\x12\x0epsync.local.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x10\n" +
-	"\x0eGetInfoRequest\"\xd6\x01\n" +
+	"\x0eGetInfoRequest\"\xe3\x02\n" +
 	"\x0fGetInfoResponse\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\x12\x10\n" +
 	"\x03pid\x18\x02 \x01(\x05R\x03pid\x12\x1b\n" +
@@ -161,7 +205,13 @@ const file_psync_local_v1_daemon_proto_rawDesc = "" +
 	"\n" +
 	"config_dir\x18\x04 \x01(\tR\tconfigDir\x12%\n" +
 	"\x0eschema_version\x18\x05 \x01(\tR\rschemaVersion\x124\n" +
-	"\astarted\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\astarted2[\n" +
+	"\astarted\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\astarted\x12\x0e\n" +
+	"\x02id\x18\a \x01(\tR\x02id\x12\x12\n" +
+	"\x04name\x18\b \x01(\tR\x04name\x12!\n" +
+	"\fpeer_address\x18\t \x01(\tR\vpeerAddress\x12!\n" +
+	"\fprotocol_min\x18\n" +
+	" \x01(\rR\vprotocolMin\x12!\n" +
+	"\fprotocol_max\x18\v \x01(\rR\vprotocolMax2[\n" +
 	"\rDaemonService\x12J\n" +
 	"\aGetInfo\x12\x1e.psync.local.v1.GetInfoRequest\x1a\x1f.psync.local.v1.GetInfoResponseB\xc0\x01\n" +
 	"\x12com.psync.local.v1B\vDaemonProtoP\x01ZCgithub.com/hugowetterberg/psync/internal/gen/psync/local/v1;localv1\xa2\x02\x03PLX\xaa\x02\x0ePsync.Local.V1\xca\x02\x0ePsync\\Local\\V1\xe2\x02\x1aPsync\\Local\\V1\\GPBMetadata\xea\x02\x10Psync::Local::V1b\x06proto3"
