@@ -7,6 +7,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 	"github.com/hugowetterberg/psync/internal/app"
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
@@ -34,6 +35,23 @@ func newTrashView(u *UI, note string) *trashView {
 		enable(v.restore, ok)
 	})
 
+	// Two lines a file, which keep to any width: the path, cut short if
+	// it must be, and what happened to it.
+	v.list.List.HideSeparators = true
+	v.list.template(func() fyne.CanvasObject {
+		path := mono("")
+		meta := muted("")
+		meta.SizeName = theme.SizeNameCaptionText
+		meta.Truncation = fyne.TextTruncateEllipsis
+
+		return container.New(tightVBox{}, path, pad(-10, 0, 0, 0, meta))
+	}, func(t *localv1.TrashItem, o fyne.CanvasObject) {
+		c := o.(*fyne.Container)
+		path, what := v.parts(t)
+		c.Objects[0].(*widget.Label).SetText(path)
+		c.Objects[1].(*fyne.Container).Objects[0].(*widget.Label).SetText(what)
+	})
+
 	v.restore = widget.NewButton("Restore", func() {
 		t, ok := v.list.Selected()
 		if !ok {
@@ -53,13 +71,25 @@ func newTrashView(u *UI, note string) *trashView {
 	})
 	v.restore.Disable()
 
-	v.obj = container.NewBorder(muted(note), container.NewHBox(v.restore), nil, nil, v.list.List)
+	hint := muted(note)
+	hint.Wrapping = fyne.TextWrapWord
+
+	v.obj = container.NewBorder(hint, pad(8, 0, 0, 0, container.NewHBox(secondary(v.restore))), nil, nil,
+		framed(pad(4, 4, 4, 4, v.list.List)))
 
 	return &v
 }
 
 func (v *trashView) line(t *localv1.TrashItem) string {
-	path := t.GetPath()
+	path, what := v.parts(t)
+
+	return path + " — " + what
+}
+
+// parts are what a trash item's two lines say: its path, and what
+// happened to it and until when it is kept.
+func (v *trashView) parts(t *localv1.TrashItem) (path, what string) {
+	path = t.GetPath()
 	if v.project == "" {
 		path = t.GetProject()
 		if t.GetPath() != "" {
@@ -81,8 +111,10 @@ func (v *trashView) line(t *localv1.TrashItem) string {
 		now = v.snap.now
 	}
 
-	return fmt.Sprintf("%s — %s%s, %s · kept until %s", path, t.GetReason(), by,
+	what = fmt.Sprintf("%s%s, %s · kept until %s", t.GetReason(), by,
 		clock(t.GetTrashed().AsTime(), now), t.GetExpires().AsTime().Local().Format("2 Jan"))
+
+	return path, what
 }
 
 func (v *trashView) content() fyne.CanvasObject {

@@ -68,6 +68,10 @@ func (s *sideSplit) MinSize([]fyne.CanvasObject) fyne.Size {
 func (s *sideSplit) clamp(w, total float32) float32 {
 	w = min(max(w, sidebarMin, s.leading.MinSize().Width), sidebarMax)
 
+	// A small window gives the page priority: the sidebar keeps to about
+	// a third of it.
+	w = min(w, max(sidebarMin, total/3))
+
 	if room := total - pageMin; w > room {
 		w = max(room, sidebarMin)
 	}

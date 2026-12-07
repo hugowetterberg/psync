@@ -73,7 +73,7 @@ func newRulesPanel(u *UI, tier localv1.RuleTier) *rulesPanel {
 		u: u, tier: tier, title: subheading("Rules"), pattern: widget.NewEntry(),
 		own: container.NewVBox(), inherited: container.NewVBox(), open: map[string]bool{},
 	}
-	r.pattern.SetPlaceHolder("Pattern, like /build or *.log")
+	r.pattern.SetPlaceHolder("/build or *.log")
 	r.pattern.OnSubmitted = func(string) { r.addRule() }
 
 	kinds := []string{kindIgnore, kindDemote}
@@ -87,8 +87,12 @@ func newRulesPanel(u *UI, tier localv1.RuleTier) *rulesPanel {
 	r.add = widget.NewButton("Add", r.addRule)
 	r.add.Importance = widget.HighImportance
 
-	entry := container.NewGridWrap(fyne.NewSize(240, r.pattern.MinSize().Height), r.pattern)
-	r.header = container.NewBorder(nil, nil, nil, container.NewHBox(entry, r.kind, r.add), r.title)
+	// The field would like 240 px beside the title; stacked under it, it
+	// takes the width there is.
+	form := container.New(&preferred{width: 240 + r.kind.MinSize().Width + r.add.MinSize().Width + 16},
+		container.NewBorder(nil, nil, nil, container.NewHBox(r.kind, r.add),
+			container.New(&shrinkable{width: 96}, r.pattern)))
+	r.header = newAdaptive(false, 8, 0, r.title, form)
 
 	r.obj = container.NewVBox(r.own, r.inherited)
 
@@ -306,11 +310,20 @@ func (r *rulesPanel) foldRow(title string, patterns []string, edit fyne.CanvasOb
 		more = fmt.Sprintf("  +%d", len(patterns)-len(preview))
 	}
 
-	head := container.NewBorder(nil, nil,
-		container.NewHBox(newIconView(chevron, theme.ColorNamePlaceHolder, 14),
-			newTapLabel(title, fyne.TextStyle{Bold: true}, toggle)),
-		edit,
-		mutedMono(strings.Join(preview, "  ")+more))
+	// The preview gives way first, then the title is cut short; the
+	// chevron and the link stay.
+	previewLabel := widget.NewLabelWithStyle(strings.Join(preview, "  ")+more, fyne.TextAlignLeading,
+		fyne.TextStyle{Monospace: true})
+	previewLabel.Importance = widget.LowImportance
+	name := newTapLabel(title, fyne.TextStyle{Bold: true}, toggle)
+	name.Truncation = fyne.TextTruncateEllipsis
+
+	head := newFitRow(
+		fitItem{obj: newIconView(chevron, theme.ColorNamePlaceHolder, 14), prio: prioKeep},
+		fitItem{obj: name, main: true},
+		fitItem{obj: previewLabel, prio: prioDetail},
+		fitItem{obj: edit, prio: prioKeep, right: true},
+	)
 
 	out := []fyne.CanvasObject{pad(4, 4, 8, 8, head)}
 	if open {

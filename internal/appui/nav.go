@@ -260,6 +260,8 @@ func (n *sidebar) isBranch(key string) bool {
 // A node is a status dot, a name and a quiet note on the right.
 func (n *sidebar) createNode(bool) fyne.CanvasObject {
 	circle := canvas.NewCircle(colorIdle)
+	// The name gives way to the note on the right, which says what needs
+	// doing.
 	name := widget.NewLabel("")
 	name.Truncation = fyne.TextTruncateEllipsis
 	note := widget.NewLabel("")

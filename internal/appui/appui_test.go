@@ -671,7 +671,7 @@ func TestFolderViews(t *testing.T) {
 		t.Errorf("result = %q", r)
 	}
 
-	if n := read(onUI, folders.list.Len); n != 1 {
+	if n := read(onUI, folders.Len); n != 1 {
 		t.Errorf("%d folders listed", n)
 	}
 
@@ -893,5 +893,78 @@ func TestSidebarResizes(t *testing.T) {
 		if room < 400 {
 			t.Errorf("%s: the divider has %v to move in", page, room)
 		}
+	}
+}
+
+// TestFitRow: a row that runs short of room gives up its quiet details
+// before its name is cut short, keeps its buttons, and never overlaps.
+func TestFitRow(t *testing.T) {
+	_ = test.NewTempApp(t)
+
+	name := bold("media-transcoder")
+	folder := muted("Projects")
+	note := muted("3 large files waiting · 1.6 GiB")
+	review := widget.NewButton("Review", nil)
+	r := row([]fyne.CanvasObject{dot(colorWarn), name, folder}, note, review)
+
+	for _, width := range []float32{700, 420, 300, 200} {
+		r.Resize(fyne.NewSize(width, 40))
+
+		var shown []fyne.CanvasObject
+
+		for _, o := range []fyne.CanvasObject{name, folder, note, review} {
+			if o.Visible() {
+				shown = append(shown, o)
+			}
+		}
+
+		for i, a := range shown {
+			if a.Position().X+a.Size().Width > width+0.5 {
+				t.Errorf("%v: %T runs past the row", width, a)
+			}
+
+			for _, b := range shown[i+1:] {
+				if a.Position().X < b.Position().X+b.Size().Width && b.Position().X < a.Position().X+a.Size().Width {
+					t.Errorf("%v: %T and %T overlap", width, a, b)
+				}
+			}
+		}
+
+		if !review.Visible() || !name.Visible() {
+			t.Errorf("%v: the name or the button went", width)
+		}
+
+		if width == 700 && (!folder.Visible() || !note.Visible()) {
+			t.Error("700: something went though there is room")
+		}
+
+		if folder.Visible() && !note.Visible() {
+			t.Errorf("%v: the state went before the folder", width)
+		}
+	}
+
+	if folder.Visible() {
+		t.Error("200: the folder is still shown")
+	}
+}
+
+// TestAdaptiveStacks: Home's cards sit side by side on a wide page and
+// stack on a narrow one.
+func TestAdaptiveStacks(t *testing.T) {
+	_ = test.NewTempApp(t)
+
+	a, b := widget.NewLabel("Active projects"), widget.NewLabel("Devices")
+	c := newAdaptive(true, 24, 340, a, b)
+
+	c.Resize(fyne.NewSize(1000, 100))
+
+	if a.Position().Y != b.Position().Y || b.Position().X <= a.Position().X {
+		t.Errorf("wide: %v and %v are not side by side", a.Position(), b.Position())
+	}
+
+	c.Resize(fyne.NewSize(500, 100))
+
+	if b.Position().Y <= a.Position().Y || b.Position().X != 0 {
+		t.Errorf("narrow: %v and %v are not stacked", a.Position(), b.Position())
 	}
 }

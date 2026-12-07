@@ -50,7 +50,7 @@ func newHomePage(u *UI) *homePage {
 		header,
 		gap(12),
 		h.attention,
-		container.New(&columns{gap: 24}, h.active, h.devices),
+		newAdaptive(true, 24, 340, h.active, h.devices),
 	)))
 
 	return &h

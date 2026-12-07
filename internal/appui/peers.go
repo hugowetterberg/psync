@@ -194,7 +194,10 @@ func newPeersView(u *UI) *peersView {
 	)
 
 	left := container.NewBorder(nil, pad(8, 0, 0, 0, container.NewHBox(secondary(add))), nil, nil, v.list.List)
-	placeholder := container.NewCenter(muted("Select a device to see how it is doing."))
+	hint := muted("Select a device to see how it is doing.")
+	hint.Wrapping = fyne.TextWrapWord
+	hint.Alignment = fyne.TextAlignCenter
+	placeholder := container.NewVBox(spacer(), hint, spacer())
 	v.card = container.NewVScroll(framed(pad(8, 8, 12, 12, v.right)))
 	detail := container.NewStack(placeholder, v.card)
 

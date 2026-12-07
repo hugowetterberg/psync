@@ -7,20 +7,20 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 	"github.com/hugowetterberg/psync/internal/app"
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 )
 
 // foldersView is Settings' list of parent folders, with adding a folder
-// and joining one that other machines have.
+// and joining one that other machines have, in one column of panels.
 type foldersView struct {
-	u    *UI
-	obj  fyne.CanvasObject
-	list *picker[*localv1.Folder]
+	u   *UI
+	obj fyne.CanvasObject
 
-	detail *widget.Label
-	copyID *widget.Button
+	list    *fyne.Container
+	folders []*localv1.Folder
 
 	addPath   *widget.Entry
 	addChoose *widget.Button
@@ -42,26 +42,13 @@ type foldersView struct {
 }
 
 func newFoldersView(u *UI) *foldersView {
-	v := foldersView{u: u, detail: widget.NewLabel(""), result: widget.NewLabel(""), sharedNote: widget.NewLabel("")}
-	v.detail.Wrapping = fyne.TextWrapWord
-	v.detail.Selectable = true
-	v.result.Wrapping = fyne.TextWrapWord
+	v := foldersView{u: u, list: container.NewVBox(), result: wrapped(""), sharedNote: wrapped("")}
 	v.result.Selectable = true
-	v.sharedNote.Wrapping = fyne.TextWrapWord
-
-	v.list = newPicker(func(f *localv1.Folder) string {
-		return fmt.Sprintf("%s — %s", f.GetPath(), f.GetFolderId())
-	}, (*localv1.Folder).GetFolderId, func(f *localv1.Folder, ok bool) { v.show(f, ok) })
-
-	v.copyID = widget.NewButton("Copy ID", func() {
-		if f, ok := v.list.Selected(); ok {
-			u.App.Clipboard().SetContent(f.GetFolderId())
-		}
-	})
+	v.sharedNote.Importance = widget.LowImportance
 
 	v.addPath = widget.NewEntry()
 	v.addChoose = widget.NewButton("Choose…", func() { v.choose(v.addPath) })
-	v.add = widget.NewButton("Add", func() {
+	v.add = highButton("Add", func() {
 		path := v.addPath.Text
 
 		u.act(func(ctx context.Context, s *app.Session) error {
@@ -90,10 +77,10 @@ func newFoldersView(u *UI) *foldersView {
 	v.lookup = widget.NewButton("Look up", func() { u.Go(v.lookUp) })
 
 	v.joinID = widget.NewEntry()
-	v.joinID.SetPlaceHolder("Folder ID, as psync folder list shows it on a machine that has it")
+	v.joinID.SetPlaceHolder("Folder ID")
 	v.joinPath = widget.NewEntry()
 	v.joinChoose = widget.NewButton("Choose…", func() { v.choose(v.joinPath) })
-	v.join = widget.NewButton("Join", func() {
+	v.join = highButton("Join", func() {
 		id, path := v.joinID.Text, v.joinPath.Text
 
 		u.act(func(ctx context.Context, s *app.Session) error {
@@ -112,43 +99,38 @@ func newFoldersView(u *UI) *foldersView {
 		})
 	})
 
-	v.show(nil, false)
 	v.setRemote(false)
 
-	add := widget.NewCard("Add a folder",
-		"Make a directory a new parent folder: each directory in it is a project.",
-		container.NewVBox(
-			container.NewBorder(nil, nil, nil, container.NewHBox(v.addChoose, v.add), v.addPath),
-		))
+	// Each field takes the width there is; its buttons stay beside it.
+	field := func(e fyne.CanvasObject, buttons ...fyne.CanvasObject) fyne.CanvasObject {
+		return container.NewBorder(nil, nil, nil, container.NewHBox(buttons...),
+			container.New(&shrinkable{width: 120}, e))
+	}
 
-	join := widget.NewCard("Join a folder",
-		"Make a directory this machine's copy of a folder that other machines have. "+
-			"It is created if it does not exist.",
+	add := section("Add a folder", "Make a directory a new parent folder: each directory in it is a project.",
+		field(v.addPath, secondary(v.addChoose), v.add))
+
+	join := section("Join a folder", "Make a directory this machine's copy of a folder that other "+
+		"machines have. It is created if it does not exist.",
 		container.NewVBox(
-			container.NewBorder(nil, nil, nil, v.lookup, v.shared),
+			field(v.shared, secondary(v.lookup)),
 			v.sharedNote,
-			v.joinID,
-			container.NewBorder(nil, nil, nil, container.NewHBox(v.joinChoose, v.join), v.joinPath),
+			container.New(&shrinkable{width: 120}, v.joinID),
+			field(v.joinPath, secondary(v.joinChoose), v.join),
 		))
 
-	right := container.NewVBox(
-		v.detail,
-		container.NewHBox(v.copyID),
-		add,
-		join,
-		v.result,
-	)
-
-	split := container.NewHSplit(v.list.List, container.NewVScroll(right))
-	split.Offset = 0.4
-
-	v.obj = split
+	v.obj = container.NewVScroll(container.NewVBox(v.list, gap(12), add, gap(12), join, v.result))
 
 	return &v
 }
 
 func (v *foldersView) content() fyne.CanvasObject {
 	return v.obj
+}
+
+// Len is the number of folders listed.
+func (v *foldersView) Len() int {
+	return len(v.folders)
 }
 
 func (v *foldersView) load(ctx context.Context, s *app.Session, _ *snapshot) (func(), error) {
@@ -167,19 +149,41 @@ func (v *foldersView) load(ctx context.Context, s *app.Session, _ *snapshot) (fu
 			v.setFound(t, nil, "")
 		}
 
-		v.list.set(folders)
-
-		f, ok := v.list.Selected()
-		v.show(f, ok)
+		v.folders = folders
+		v.showFolders()
 	}, nil
+}
+
+// showFolders lists the folders, each with its path and a way to copy
+// the ID the other machines join it with.
+func (v *foldersView) showFolders() {
+	rows := make([]fyne.CanvasObject, 0, len(v.folders))
+
+	for _, f := range v.folders {
+		id := f.GetFolderId()
+		copyID := widget.NewButtonWithIcon("Copy ID", themedIcon("copy", theme.ColorNameForeground), func() {
+			v.u.App.Clipboard().SetContent(id)
+			v.u.toast("Copied the folder ID "+id, nil)
+		})
+
+		rows = append(rows, row([]fyne.CanvasObject{bold(folderName(f.GetPath())), muted(f.GetPath())},
+			secondary(copyID)))
+	}
+
+	if len(rows) == 0 {
+		rows = append(rows, muted("No parent folders yet. Add one below, or join one another machine has."))
+	}
+
+	v.list.Objects = []fyne.CanvasObject{section("Parent folders", "", rows...)}
+	v.list.Refresh()
 }
 
 // setRemote adapts the view to a peer: paths are typed, since this
 // machine's folder dialog shows this machine's directories.
 func (v *foldersView) setRemote(remote bool) {
-	hint := "Absolute path of a directory on this machine"
+	hint := "Directory path"
 	if remote {
-		hint = "Absolute path of a directory on the peer"
+		hint = "Directory path on the peer"
 	}
 
 	v.addPath.SetPlaceHolder(hint)
@@ -187,19 +191,6 @@ func (v *foldersView) setRemote(remote bool) {
 
 	enable(v.addChoose, !remote)
 	enable(v.joinChoose, !remote)
-}
-
-func (v *foldersView) show(f *localv1.Folder, ok bool) {
-	if !ok {
-		v.detail.SetText("Select a folder to see its ID.")
-		v.copyID.Disable()
-
-		return
-	}
-
-	v.detail.SetText(fmt.Sprintf("%s\nFolder ID: %s\nThe other machines join it with this ID.",
-		f.GetPath(), f.GetFolderId()))
-	v.copyID.Enable()
 }
 
 // choose fills entry from the folder dialog. It is offered only for this

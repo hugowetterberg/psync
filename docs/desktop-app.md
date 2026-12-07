@@ -115,8 +115,12 @@ The look is the app's own Fyne theme (`appui.Theme`): the default fonts
 and icons, a blue accent, softer corners and more room. Settings ›
 Appearance makes it light or dark, or follows the desktop (Automatic, at
 first); the choice is kept in the app's preferences. The sidebar's
-divider can be dragged, and its width is kept in the preferences too; a
-page squeezed narrower than it needs scrolls sideways. On Wayland the
+divider can be dragged, and its width is kept in the preferences too; in
+a small window the sidebar keeps to about a third of it. Narrow pages
+adapt rather than overlap: a row gives up its quiet details first (a
+project's folder, then a state or a time) and cuts its name short last,
+cards and a panel's title and controls stack, and a page squeezed
+narrower than even that scrolls sideways. On Wayland the
 window's app id, which window rules match as its class, is the app ID,
 `se.wetterberg.psync`. The window loads
 only when it is shown or something changed: on a page change, after an

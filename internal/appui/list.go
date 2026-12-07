@@ -162,7 +162,7 @@ func shortID(id string) string {
 func heading(text string) *widget.Label {
 	l := widget.NewLabelWithStyle(text, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	l.SizeName = theme.SizeNameHeadingText
-	l.Truncation = fyne.TextTruncateEllipsis
+	l.Wrapping = fyne.TextWrapWord
 
 	return l
 }
@@ -195,14 +195,6 @@ func bold(text string) *widget.Label {
 	return widget.NewLabelWithStyle(text, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 }
 
-// mutedMono is quiet monospaced text, such as a list of patterns.
-func mutedMono(text string) *widget.Label {
-	l := mono(text)
-	l.Importance = widget.LowImportance
-
-	return l
-}
-
 func mono(text string) *widget.Label {
 	l := widget.NewLabelWithStyle(text, fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
 	l.Truncation = fyne.TextTruncateEllipsis
@@ -220,14 +212,73 @@ func hyperlink(text string, tapped func()) *widget.Hyperlink {
 
 // row lays out a line of a list: what is on the left, then what is on
 // the right, with the middle stretching.
+//
+// When the row runs short of room, what matters least gives way first: a
+// quiet note on the left (such as a project's folder), then quiet text on
+// the right (a state or a time); the first label on the left names the
+// row and is cut short only after that. Dots, icons and buttons stay.
 func row(left []fyne.CanvasObject, right ...fyne.CanvasObject) fyne.CanvasObject {
-	return container.NewBorder(nil, nil, container.NewHBox(left...), container.NewHBox(right...))
+	items := make([]fitItem, 0, len(left)+len(right))
+	named := false
+
+	for _, o := range left {
+		it := fitItem{obj: o, prio: prioKeep}
+
+		switch l := o.(type) {
+		case *widget.Label:
+			if !named {
+				it.main, named = true, true
+				l.Truncation = fyne.TextTruncateEllipsis
+			} else {
+				it.prio = prioDetail
+			}
+		case *tapLabel:
+			if !named {
+				it.main, named = true, true
+				l.Truncation = fyne.TextTruncateEllipsis
+			} else {
+				it.prio = prioDetail
+			}
+		}
+
+		items = append(items, it)
+	}
+
+	for _, o := range right {
+		items = append(items, rightItem(o))
+	}
+
+	return newFitRow(items...)
+}
+
+// rightItem is an item at the right of a row: text gives way, the rest
+// stays.
+func rightItem(o fyne.CanvasObject) fitItem {
+	it := fitItem{obj: o, prio: prioKeep, right: true}
+
+	if l, ok := o.(*widget.Label); ok {
+		it.prio = prioInfo
+		if l.Importance != widget.LowImportance {
+			it.prio = prioInfo + 1
+		}
+	}
+
+	return it
 }
 
 // fill lays out a line whose main item, such as a path, takes the room
 // left by what is on the right, and is cut short if it must be.
 func fill(main fyne.CanvasObject, right ...fyne.CanvasObject) fyne.CanvasObject {
-	return container.NewBorder(nil, nil, nil, container.NewHBox(right...), main)
+	if l, ok := main.(*widget.Label); ok {
+		l.Truncation = fyne.TextTruncateEllipsis
+	}
+
+	items := []fitItem{{obj: main, main: true}}
+	for _, o := range right {
+		items = append(items, rightItem(o))
+	}
+
+	return newFitRow(items...)
 }
 
 // section is a titled panel of rows, as the design draws a card: the
@@ -361,41 +412,6 @@ func gap(h float32) fyne.CanvasObject {
 // spacer is a flexible gap in a box.
 func spacer() fyne.CanvasObject {
 	return layout.NewSpacer()
-}
-
-// columns lays objects out side by side in equal columns with a gap
-// between them, each as tall as the tallest, as a CSS grid would.
-type columns struct {
-	gap float32
-}
-
-// Layout implements fyne.Layout.
-func (c *columns) Layout(objs []fyne.CanvasObject, size fyne.Size) {
-	if len(objs) == 0 {
-		return
-	}
-
-	w := (size.Width - c.gap*float32(len(objs)-1)) / float32(len(objs))
-
-	for i, o := range objs {
-		o.Move(fyne.NewPos(float32(i)*(w+c.gap), 0))
-		o.Resize(fyne.NewSize(w, size.Height))
-	}
-}
-
-// MinSize implements fyne.Layout.
-func (c *columns) MinSize(objs []fyne.CanvasObject) fyne.Size {
-	var out fyne.Size
-
-	for _, o := range objs {
-		m := o.MinSize()
-		out.Width += m.Width
-		out.Height = max(out.Height, m.Height)
-	}
-
-	out.Width += c.gap * float32(max(len(objs)-1, 0))
-
-	return out
 }
 
 // tapLabel is text that does something when tapped, such as a project's

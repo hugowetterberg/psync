@@ -42,7 +42,10 @@ type historyPanel struct {
 func newHistoryPanel(u *UI, scopes []historyScope) *historyPanel {
 	h := historyPanel{u: u, scopes: scopes, list: container.NewVBox()}
 
-	var top fyne.CanvasObject = muted("Changes made here, from the CLI, over MCP and by peers.")
+	note := muted("Changes made here, from the CLI, over MCP and by peers.")
+	note.Wrapping = fyne.TextWrapWord
+
+	var top fyne.CanvasObject = note
 
 	if len(scopes) > 1 {
 		labels := make([]string, 0, len(scopes))
@@ -143,8 +146,8 @@ func (h *historyPanel) show() {
 			text.Importance = widget.LowImportance
 		}
 
-		rows = append(rows, container.NewBorder(nil, nil,
-			container.NewGridWrap(fyne.NewSize(130, when.MinSize().Height), when), secondary(undo), text))
+		rows = append(rows, container.NewBorder(nil, nil, nil, container.NewVBox(secondary(undo)),
+			container.New(&metaColumn{width: 130, below: 440}, when, text)))
 		h.lines = append(h.lines, line)
 		h.undo = append(h.undo, undo)
 	}

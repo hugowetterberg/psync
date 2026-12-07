@@ -145,6 +145,10 @@ func New(ctx context.Context, a fyne.App, b *app.Backend) *UI {
 
 	u.Window.SetContent(u.split.obj)
 
+	relayout = func() {
+		u.Go(func() { u.do(u.main.Refresh) })
+	}
+
 	// Async: the listener may run inside a call that holds the UI.
 	a.Settings().AddListener(func(fyne.Settings) { u.Go(func() { u.do(u.retheme) }) })
 
