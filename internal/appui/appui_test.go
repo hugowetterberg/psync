@@ -1097,3 +1097,25 @@ func TestReconcileTileEmpty(t *testing.T) {
 		t.Errorf("the words run out of the tile: at %v, %v, needing %v", e.Position(), e.Size(), e.MinSize())
 	}
 }
+
+// TestErrorLineTakesNoRoom: the error line under the page is there only
+// while there is an error, and leaves no blank bar otherwise.
+func TestErrorLineTakesNoRoom(t *testing.T) {
+	u, onUI := newUI(t, t.TempDir()+"/none.sock")
+
+	if read(onUI, u.messageBox.Visible) {
+		t.Error("the error line shows with no error")
+	}
+
+	u.Refresh()
+
+	if !read(onUI, u.messageBox.Visible) || !strings.Contains(read(onUI, func() string { return u.message.Text }), "not running") {
+		t.Error("the error line does not show the error")
+	}
+
+	u.say(nil)
+
+	if read(onUI, u.messageBox.Visible) {
+		t.Error("the error line stays after the error is gone")
+	}
+}

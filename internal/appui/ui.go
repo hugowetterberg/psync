@@ -88,9 +88,11 @@ type UI struct {
 
 	machine *machinePicker
 	message *widget.Label
-	main    *fyne.Container
-	nav     *sidebar
-	split   *sideSplit
+	// messageBox holds message, hidden while it is empty.
+	messageBox fyne.CanvasObject
+	main       *fyne.Container
+	nav        *sidebar
+	split      *sideSplit
 
 	// current is the page on screen and key its place in the sidebar;
 	// both are used on the UI goroutine.
@@ -150,7 +152,11 @@ func New(ctx context.Context, a fyne.App, b *app.Backend) *UI {
 	// The page scrolls sideways when squeezed, rather than holding the
 	// sidebar's divider in place: some pages are wider than what is left
 	// of a window of an ordinary size.
-	body := container.NewHScroll(container.NewBorder(nil, pad(0, 8, 44, 44, u.message), nil, nil, u.main))
+	// The error line takes room only while there is an error.
+	u.messageBox = pad(8, 8, pageMargin, pageMargin, u.message)
+	u.messageBox.Hide()
+
+	body := container.NewHScroll(container.NewBorder(nil, u.messageBox, nil, nil, u.main))
 	u.split = newSideSplit(a, u.nav.obj, body)
 
 	u.Window.SetContent(u.split.obj)
@@ -414,6 +420,7 @@ func (u *UI) Refresh() {
 func (u *UI) say(err error) {
 	u.do(func() {
 		u.message.SetText(app.Describe(err))
+		showIf(u.messageBox, u.message.Text != "")
 	})
 }
 
