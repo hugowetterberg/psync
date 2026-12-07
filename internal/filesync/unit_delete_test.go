@@ -2,6 +2,8 @@ package filesync_test
 
 import (
 	"os"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/hugowetterberg/psync/internal/filesync"
@@ -115,5 +117,68 @@ func TestDeletedProjectWithUnseenContentStays(t *testing.T) {
 		if it.Path == "" {
 			t.Fatalf("the project went to the trash whole: %+v", it)
 		}
+	}
+}
+
+// A directory deleted on one machine goes on the other even when the
+// other's announcement of what was in it has not been acknowledged yet.
+// The deleting peer's tombstones for the content show it had seen it;
+// keeping the directory would give it a new version that brings it back
+// on every machine.
+func TestDirectoryDeletedBeforeTheAnnouncementIsAcknowledged(t *testing.T) {
+	var (
+		hold    atomic.Bool
+		release = make(chan struct{})
+		once    sync.Once
+	)
+
+	unhold := func() {
+		once.Do(func() {
+			hold.Store(false)
+			close(release)
+		})
+	}
+
+	a := startPeer(t, "a", filesync.Options{
+		BeforeApply: func(_, _, _ string) {
+			if hold.Load() {
+				<-release
+			}
+		},
+	})
+	b := startPeer(t, "b", filesync.Options{})
+
+	// Cleanups run last first: a's worker is released before the daemons
+	// are stopped, or stopping a would wait for it.
+	t.Cleanup(unhold)
+
+	a.write("proj/keep.txt", "keep")
+
+	pairAll(t, a, b)
+	converge(t, a, b)
+
+	// From here a applies nothing of b's, and so acknowledges nothing:
+	// b's announcement of the directory's content stays unacknowledged.
+	hold.Store(true)
+
+	a.write("proj/dir/inner.txt", "inner")
+	a.scan()
+
+	eventually(t, "the directory to reach b", func() bool {
+		return b.exists("proj/dir/inner.txt")
+	})
+
+	a.remove("proj/dir")
+	a.scan()
+
+	eventually(t, "the directory to go on b", func() bool {
+		return !b.exists("proj/dir")
+	})
+
+	unhold()
+	converge(t, a, b)
+
+	if a.exists("proj/dir") || b.exists("proj/dir") {
+		t.Error("the deleted directory came back")
 	}
 }

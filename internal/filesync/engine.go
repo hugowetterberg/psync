@@ -69,6 +69,12 @@ type Options struct {
 	// its first scan, which waits for it to return. For tests, to hold a
 	// first scan open.
 	BeforeFirstScan func(folderID string)
+	// BeforeApply, if set, is called with the peer, the parent folder's
+	// ID and the project before a peer's batch of changes is applied, and
+	// the apply waits for it to return. Nothing of the batch is
+	// acknowledged until it does. For tests, to hold an acknowledgement
+	// back.
+	BeforeApply func(peer, folderID, project string)
 	// OnApplied, if set, is called after a peer's changes to a project
 	// have been applied: a remote change makes a project active.
 	OnApplied func(folder index.Folder, project string)

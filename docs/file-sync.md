@@ -186,7 +186,11 @@ whether it points out of the tree or not.
 A directory that is about to be replaced by a file, or deleted, is only
 removed if the peer has seen everything in it: every tracked entry below
 it has a sequence number the peer had acknowledged when it sent the
-update, and nothing on disk below it is both untracked and not ignored.
+update, or the update itself carries a version of the entry that has
+seen this machine's, and nothing on disk below it is both untracked and
+not ignored. The second covers content this machine got from the peer
+and announced back, deleted before the peer's acknowledgement of that
+announcement arrived.
 Then it moves to the trash as a unit, ignored content included.
 Otherwise the directory stays, with a new version of this machine's, and
 the scanner is asked to look.

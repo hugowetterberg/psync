@@ -1071,6 +1071,10 @@ func (w *projectWorker) apply(b *batch) error {
 		return nil
 	}
 
+	if e.opts.BeforeApply != nil {
+		e.opts.BeforeApply(s.peer, b.ref.Folder.FolderID, b.ref.Project.Name)
+	}
+
 	lock := e.projectLock(b.ref.Project.ID)
 
 	lock.Lock()

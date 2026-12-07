@@ -338,6 +338,8 @@ type applier struct {
 	locals    map[string]*Entry
 	unstamped map[string]bool
 	intents   map[string]*intent
+	// remote is the batch's entries by path.
+	remote map[string]*Entry
 	// renamed: something in the tree changed.
 	renamed bool
 	// unitTrashed: the whole project went to the trash.
@@ -376,7 +378,11 @@ func (e *Engine) applyBatch(
 		return fmt.Errorf("load rules: %w", err)
 	}
 
-	ap := applier{e: e, b: b, dirs: dirs, rules: eng}
+	ap := applier{e: e, b: b, dirs: dirs, rules: eng, remote: make(map[string]*Entry, len(b.entries))}
+
+	for i := range b.entries {
+		ap.remote[b.entries[i].Path] = &b.entries[i]
+	}
 
 	// How long each step took, for the debug log.
 	var (
@@ -773,7 +779,7 @@ func (ap *applier) classifyOne(ctx context.Context, r Entry) (*action, error) {
 		seen := allStamped
 
 		for _, c := range children {
-			if c.Seq > ap.b.ackSnapshot {
+			if !ap.peerHasSeen(c) {
 				seen = false
 			}
 		}
@@ -788,6 +794,32 @@ func (ap *applier) classifyOne(ctx context.Context, r Entry) (*action, error) {
 	}
 
 	return a, nil
+}
+
+// peerHasSeen reports whether the peer the batch came from has seen a
+// local entry. It has if it had acknowledged the entry's sequence number
+// when it sent the batch, or if the batch itself carries a version of the
+// path that has seen the local one. The second covers an entry this
+// machine got from the peer and announced back, when the peer deletes it
+// before its acknowledgement of that announcement has arrived: the
+// peer's tombstone of the entry is the proof that it knew it.
+func (ap *applier) peerHasSeen(local Entry) bool {
+	if local.Seq <= ap.b.ackSnapshot {
+		return true
+	}
+
+	r, ok := ap.remote[local.Path]
+	if !ok {
+		return false
+	}
+
+	switch r.Version.Compare(local.Version) {
+	case Newer, Equal:
+		return true
+	case Older, Concurrent:
+	}
+
+	return false
 }
 
 // keepDirectory turns an action that would remove a local directory into
