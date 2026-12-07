@@ -226,3 +226,7 @@ Further, subsystem-specific limitations are listed at the end of
 [file-sync.md](docs/file-sync.md#current-limitations),
 [git-sync.md](docs/git-sync.md#current-limitations) and
 [rules.md](docs/rules.md#current-limitations).
+
+## Licence
+
+psync is released under the [MIT licence](LICENSE).
