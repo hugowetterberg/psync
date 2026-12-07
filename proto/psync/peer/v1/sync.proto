@@ -32,6 +32,7 @@ message SyncMessage {
     ChunkList chunks = 6;
     GetRanges get_ranges = 7;
     Progress progress = 8;
+    ReconcileReport reconcile_report = 9;
   }
 }
 
@@ -207,4 +208,20 @@ message Progress {
   string project = 2;
   uint64 applied_seq = 3;
   uint64 durable_seq = 4;
+}
+
+// ReconcileReport tells a peer how long the sender's changes to a project
+// took to be in place on it: from when the sender noticed them to when
+// the peer's Progress acknowledged them, both on the sender's clock. The
+// sender sends one for every acknowledgement that covered changes it can
+// time; the peer keeps them as the time its peers' changes take to reach
+// it. A peer that does not know the message ignores it.
+message ReconcileReport {
+  string folder_id = 1;
+  string project = 2;
+  // The changes timed, and their mean time to reconcile.
+  int64 changes = 3;
+  int64 mean_latency_ns = 4;
+  // When the acknowledgement arrived, in Unix nanoseconds.
+  int64 at_ns = 5;
 }

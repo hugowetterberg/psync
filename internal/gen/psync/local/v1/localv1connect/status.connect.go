@@ -44,6 +44,15 @@ const (
 	// StatusServiceWatchSyncSummaryProcedure is the fully-qualified name of the StatusService's
 	// WatchSyncSummary RPC.
 	StatusServiceWatchSyncSummaryProcedure = "/psync.local.v1.StatusService/WatchSyncSummary"
+	// StatusServiceGetSyncActivityProcedure is the fully-qualified name of the StatusService's
+	// GetSyncActivity RPC.
+	StatusServiceGetSyncActivityProcedure = "/psync.local.v1.StatusService/GetSyncActivity"
+	// StatusServiceWatchSyncActivityProcedure is the fully-qualified name of the StatusService's
+	// WatchSyncActivity RPC.
+	StatusServiceWatchSyncActivityProcedure = "/psync.local.v1.StatusService/WatchSyncActivity"
+	// StatusServiceListTransfersProcedure is the fully-qualified name of the StatusService's
+	// ListTransfers RPC.
+	StatusServiceListTransfersProcedure = "/psync.local.v1.StatusService/ListTransfers"
 )
 
 // StatusServiceClient is a client for the psync.local.v1.StatusService service.
@@ -63,6 +72,18 @@ type StatusServiceClient interface {
 	// when something it is made from may have changed, at most once a
 	// second, so a tray follows the state without polling.
 	WatchSyncSummary(context.Context, *v1.WatchSyncSummaryRequest) (*connect.ServerStreamForClient[v1.WatchSyncSummaryResponse], error)
+	// GetSyncActivity sums up what file sync moved, both ways, per project:
+	// the last hour in five-minute intervals, or the last day in hours. The
+	// intervals are on the clock, the last one is the current one, and every
+	// one is there, empty or not.
+	GetSyncActivity(context.Context, *v1.GetSyncActivityRequest) (*v1.GetSyncActivityResponse, error)
+	// WatchSyncActivity sends the activity at once, and again when more has
+	// moved or the window moves on to a new interval, until the caller hangs
+	// up.
+	WatchSyncActivity(context.Context, *v1.WatchSyncActivityRequest) (*connect.ServerStreamForClient[v1.WatchSyncActivityResponse], error)
+	// ListTransfers lists the files that moved in a span of time, the most
+	// bytes first.
+	ListTransfers(context.Context, *v1.ListTransfersRequest) (*v1.ListTransfersResponse, error)
 }
 
 // NewStatusServiceClient constructs a client for the psync.local.v1.StatusService service. By
@@ -100,15 +121,36 @@ func NewStatusServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(statusServiceMethods.ByName("WatchSyncSummary")),
 			connect.WithClientOptions(opts...),
 		),
+		getSyncActivity: connect.NewClient[v1.GetSyncActivityRequest, v1.GetSyncActivityResponse](
+			httpClient,
+			baseURL+StatusServiceGetSyncActivityProcedure,
+			connect.WithSchema(statusServiceMethods.ByName("GetSyncActivity")),
+			connect.WithClientOptions(opts...),
+		),
+		watchSyncActivity: connect.NewClient[v1.WatchSyncActivityRequest, v1.WatchSyncActivityResponse](
+			httpClient,
+			baseURL+StatusServiceWatchSyncActivityProcedure,
+			connect.WithSchema(statusServiceMethods.ByName("WatchSyncActivity")),
+			connect.WithClientOptions(opts...),
+		),
+		listTransfers: connect.NewClient[v1.ListTransfersRequest, v1.ListTransfersResponse](
+			httpClient,
+			baseURL+StatusServiceListTransfersProcedure,
+			connect.WithSchema(statusServiceMethods.ByName("ListTransfers")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // statusServiceClient implements StatusServiceClient.
 type statusServiceClient struct {
-	getStatus        *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
-	listHistory      *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
-	getSyncSummary   *connect.Client[v1.GetSyncSummaryRequest, v1.GetSyncSummaryResponse]
-	watchSyncSummary *connect.Client[v1.WatchSyncSummaryRequest, v1.WatchSyncSummaryResponse]
+	getStatus         *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
+	listHistory       *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
+	getSyncSummary    *connect.Client[v1.GetSyncSummaryRequest, v1.GetSyncSummaryResponse]
+	watchSyncSummary  *connect.Client[v1.WatchSyncSummaryRequest, v1.WatchSyncSummaryResponse]
+	getSyncActivity   *connect.Client[v1.GetSyncActivityRequest, v1.GetSyncActivityResponse]
+	watchSyncActivity *connect.Client[v1.WatchSyncActivityRequest, v1.WatchSyncActivityResponse]
+	listTransfers     *connect.Client[v1.ListTransfersRequest, v1.ListTransfersResponse]
 }
 
 // GetStatus calls psync.local.v1.StatusService.GetStatus.
@@ -143,6 +185,29 @@ func (c *statusServiceClient) WatchSyncSummary(ctx context.Context, req *v1.Watc
 	return c.watchSyncSummary.CallServerStream(ctx, connect.NewRequest(req))
 }
 
+// GetSyncActivity calls psync.local.v1.StatusService.GetSyncActivity.
+func (c *statusServiceClient) GetSyncActivity(ctx context.Context, req *v1.GetSyncActivityRequest) (*v1.GetSyncActivityResponse, error) {
+	response, err := c.getSyncActivity.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// WatchSyncActivity calls psync.local.v1.StatusService.WatchSyncActivity.
+func (c *statusServiceClient) WatchSyncActivity(ctx context.Context, req *v1.WatchSyncActivityRequest) (*connect.ServerStreamForClient[v1.WatchSyncActivityResponse], error) {
+	return c.watchSyncActivity.CallServerStream(ctx, connect.NewRequest(req))
+}
+
+// ListTransfers calls psync.local.v1.StatusService.ListTransfers.
+func (c *statusServiceClient) ListTransfers(ctx context.Context, req *v1.ListTransfersRequest) (*v1.ListTransfersResponse, error) {
+	response, err := c.listTransfers.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // StatusServiceHandler is an implementation of the psync.local.v1.StatusService service.
 type StatusServiceHandler interface {
 	// GetStatus describes this machine, its peers, its parent folders and
@@ -160,6 +225,18 @@ type StatusServiceHandler interface {
 	// when something it is made from may have changed, at most once a
 	// second, so a tray follows the state without polling.
 	WatchSyncSummary(context.Context, *v1.WatchSyncSummaryRequest, *connect.ServerStream[v1.WatchSyncSummaryResponse]) error
+	// GetSyncActivity sums up what file sync moved, both ways, per project:
+	// the last hour in five-minute intervals, or the last day in hours. The
+	// intervals are on the clock, the last one is the current one, and every
+	// one is there, empty or not.
+	GetSyncActivity(context.Context, *v1.GetSyncActivityRequest) (*v1.GetSyncActivityResponse, error)
+	// WatchSyncActivity sends the activity at once, and again when more has
+	// moved or the window moves on to a new interval, until the caller hangs
+	// up.
+	WatchSyncActivity(context.Context, *v1.WatchSyncActivityRequest, *connect.ServerStream[v1.WatchSyncActivityResponse]) error
+	// ListTransfers lists the files that moved in a span of time, the most
+	// bytes first.
+	ListTransfers(context.Context, *v1.ListTransfersRequest) (*v1.ListTransfersResponse, error)
 }
 
 // NewStatusServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -193,6 +270,24 @@ func NewStatusServiceHandler(svc StatusServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(statusServiceMethods.ByName("WatchSyncSummary")),
 		connect.WithHandlerOptions(opts...),
 	)
+	statusServiceGetSyncActivityHandler := connect.NewUnaryHandlerSimple(
+		StatusServiceGetSyncActivityProcedure,
+		svc.GetSyncActivity,
+		connect.WithSchema(statusServiceMethods.ByName("GetSyncActivity")),
+		connect.WithHandlerOptions(opts...),
+	)
+	statusServiceWatchSyncActivityHandler := connect.NewServerStreamHandlerSimple(
+		StatusServiceWatchSyncActivityProcedure,
+		svc.WatchSyncActivity,
+		connect.WithSchema(statusServiceMethods.ByName("WatchSyncActivity")),
+		connect.WithHandlerOptions(opts...),
+	)
+	statusServiceListTransfersHandler := connect.NewUnaryHandlerSimple(
+		StatusServiceListTransfersProcedure,
+		svc.ListTransfers,
+		connect.WithSchema(statusServiceMethods.ByName("ListTransfers")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/psync.local.v1.StatusService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case StatusServiceGetStatusProcedure:
@@ -203,6 +298,12 @@ func NewStatusServiceHandler(svc StatusServiceHandler, opts ...connect.HandlerOp
 			statusServiceGetSyncSummaryHandler.ServeHTTP(w, r)
 		case StatusServiceWatchSyncSummaryProcedure:
 			statusServiceWatchSyncSummaryHandler.ServeHTTP(w, r)
+		case StatusServiceGetSyncActivityProcedure:
+			statusServiceGetSyncActivityHandler.ServeHTTP(w, r)
+		case StatusServiceWatchSyncActivityProcedure:
+			statusServiceWatchSyncActivityHandler.ServeHTTP(w, r)
+		case StatusServiceListTransfersProcedure:
+			statusServiceListTransfersHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -226,4 +327,16 @@ func (UnimplementedStatusServiceHandler) GetSyncSummary(context.Context, *v1.Get
 
 func (UnimplementedStatusServiceHandler) WatchSyncSummary(context.Context, *v1.WatchSyncSummaryRequest, *connect.ServerStream[v1.WatchSyncSummaryResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("psync.local.v1.StatusService.WatchSyncSummary is not implemented"))
+}
+
+func (UnimplementedStatusServiceHandler) GetSyncActivity(context.Context, *v1.GetSyncActivityRequest) (*v1.GetSyncActivityResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psync.local.v1.StatusService.GetSyncActivity is not implemented"))
+}
+
+func (UnimplementedStatusServiceHandler) WatchSyncActivity(context.Context, *v1.WatchSyncActivityRequest, *connect.ServerStream[v1.WatchSyncActivityResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("psync.local.v1.StatusService.WatchSyncActivity is not implemented"))
+}
+
+func (UnimplementedStatusServiceHandler) ListTransfers(context.Context, *v1.ListTransfersRequest) (*v1.ListTransfersResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psync.local.v1.StatusService.ListTransfers is not implemented"))
 }

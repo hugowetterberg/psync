@@ -23,6 +23,18 @@ service StatusService {
   // when something it is made from may have changed, at most once a
   // second, so a tray follows the state without polling.
   rpc WatchSyncSummary(WatchSyncSummaryRequest) returns (stream WatchSyncSummaryResponse);
+  // GetSyncActivity sums up what file sync moved, both ways, per project:
+  // the last hour in five-minute intervals, or the last day in hours. The
+  // intervals are on the clock, the last one is the current one, and every
+  // one is there, empty or not.
+  rpc GetSyncActivity(GetSyncActivityRequest) returns (GetSyncActivityResponse);
+  // WatchSyncActivity sends the activity at once, and again when more has
+  // moved or the window moves on to a new interval, until the caller hangs
+  // up.
+  rpc WatchSyncActivity(WatchSyncActivityRequest) returns (stream WatchSyncActivityResponse);
+  // ListTransfers lists the files that moved in a span of time, the most
+  // bytes first.
+  rpc ListTransfers(ListTransfersRequest) returns (ListTransfersResponse);
 }
 
 message GetStatusRequest {
@@ -250,4 +262,114 @@ message WatchSyncSummaryRequest {}
 
 message WatchSyncSummaryResponse {
   GetSyncSummaryResponse summary = 1;
+}
+
+
+enum ActivityWindow {
+  ACTIVITY_WINDOW_UNSPECIFIED = 0;
+  // The last hour, in five-minute intervals. The default.
+  ACTIVITY_WINDOW_HOUR = 1;
+  // The last day, in hours.
+  ACTIVITY_WINDOW_DAY = 2;
+}
+
+// ActivityDirection picks which way the transfers went.
+enum ActivityDirection {
+  // Both ways.
+  ACTIVITY_DIRECTION_UNSPECIFIED = 0;
+  // Received from peers.
+  ACTIVITY_DIRECTION_INCOMING = 1;
+  // Sent to peers.
+  ACTIVITY_DIRECTION_OUTGOING = 2;
+}
+
+message GetSyncActivityRequest {
+  ActivityWindow window = 1;
+  // Only this parent folder, by its shared ID, and only this project in
+  // it, when set.
+  string folder_id = 2;
+  string project = 3;
+  ActivityDirection direction = 4;
+}
+
+// ProjectActivity is what moved in one project in one interval.
+message ProjectActivity {
+  string folder_id = 1;
+  string project = 2;
+  // Bytes that crossed the wire, the ways asked for: for a large file of
+  // which a few chunks changed, those chunks.
+  int64 bytes = 3;
+  // Files that moved; a file counts once however many peers it went to.
+  int64 files = 4;
+}
+
+message ActivityInterval {
+  google.protobuf.Timestamp start = 1;
+  repeated ProjectActivity projects = 2;
+}
+
+message GetSyncActivityResponse {
+  // The length of an interval.
+  int64 step_seconds = 1;
+  // Oldest first; the last is the current one.
+  repeated ActivityInterval intervals = 2;
+  // How quickly changes reconcile, in the folder or project and the
+  // direction asked for: outgoing is this machine's changes reaching
+  // peers, incoming peers' changes reaching this machine, as they report
+  // it; whatever the window.
+  ReconcileTime reconcile = 3;
+}
+
+// ReconcileTime is how long a change takes to be in place on the other
+// machine: from when the machine that made it noticed it to when the other
+// acknowledged it, on the clock of the machine that made it. Means are
+// weighted by the changes each acknowledgement covered.
+message ReconcileTime {
+  // The mean over the last minute, and the samples it is taken from; 0
+  // with none.
+  int64 current_ms = 1;
+  int32 samples = 2;
+  // The means of the last 60 minutes, oldest first, -1 for a minute
+  // without samples.
+  repeated int64 minute_ms = 3;
+  // When the latest sample was taken; unset with none in the last hour.
+  google.protobuf.Timestamp last = 4;
+}
+
+message WatchSyncActivityRequest {
+  ActivityWindow window = 1;
+  string folder_id = 2;
+  string project = 3;
+  ActivityDirection direction = 4;
+}
+
+message WatchSyncActivityResponse {
+  GetSyncActivityResponse activity = 1;
+}
+
+message ListTransfersRequest {
+  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp to = 2;
+  string folder_id = 3;
+  string project = 4;
+  // At most this many; 200 when unset.
+  int32 limit = 5;
+  ActivityDirection direction = 6;
+}
+
+// Transfer is a file that moved, added up per direction and peer.
+message Transfer {
+  string folder_id = 1;
+  string project = 2;
+  string path = 3;
+  // Sent to the peer, rather than received from it.
+  bool sent = 4;
+  string peer_id = 5;
+  int64 bytes = 6;
+  // When it last moved.
+  google.protobuf.Timestamp at = 7;
+}
+
+message ListTransfersResponse {
+  repeated Transfer transfers = 1;
 }

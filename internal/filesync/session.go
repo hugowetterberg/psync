@@ -786,6 +786,8 @@ func (s *session) dispatch(m *peerv1.SyncMessage) error {
 		return s.deliver(msg.FileBatch.GetRequestId(), m)
 	case *peerv1.SyncMessage_Chunks:
 		return s.deliver(m.GetChunks().GetRequestId(), m)
+	case *peerv1.SyncMessage_ReconcileReport:
+		return s.onReconcileReport(msg.ReconcileReport)
 	case *peerv1.SyncMessage_Hello:
 		return errors.New("second hello from peer")
 	default:
@@ -875,6 +877,7 @@ func (s *session) onProgress(p *peerv1.Progress) error {
 	}
 
 	durable = min(durable, applied)
+	before := s.acks[id]
 	s.acks[id] = max(s.acks[id], applied)
 
 	o := s.outstanding[id]
@@ -893,6 +896,15 @@ func (s *session) onProgress(p *peerv1.Progress) error {
 	err = e.st.recordAck(s.ctx, s.peer, id, applied, durable)
 	if err != nil {
 		return err
+	}
+
+	// Only what this stream acknowledged since it opened: the first
+	// acknowledgement on a new stream covers what came before it.
+	if before > 0 {
+		err = s.noteReconciled(ref, before, applied)
+		if err != nil {
+			return err
+		}
 	}
 
 	if durable > 0 {

@@ -319,6 +319,7 @@ func (s *session) serveFiles(req *peerv1.GetFiles) error {
 		} else {
 			s.e.stats.FilesSent.Add(1)
 			s.e.stats.BytesSent.Add(int64(len(data)))
+			s.e.noteTransfer(src.ref, ref.GetPath(), s.peer, true, int64(len(data)))
 
 			err = b.addData(uint32(i), data)
 		}
@@ -459,6 +460,14 @@ func (s *session) serveRanges(req *peerv1.GetRanges) error {
 	ok := err == nil
 	buf := make([]byte, pieceSize)
 
+	var sent int64
+
+	defer func() {
+		if src != nil {
+			s.e.noteTransfer(src.ref, p, s.peer, true, sent)
+		}
+	}()
+
 	for i, r := range req.GetRanges() {
 		idx := uint32(i)
 
@@ -481,6 +490,7 @@ func (s *session) serveRanges(req *peerv1.GetRanges) error {
 			}
 
 			s.e.stats.BytesSent.Add(n)
+			sent += n
 
 			err = b.add(&peerv1.FileData{
 				Index:  idx,
@@ -639,6 +649,9 @@ func (s *session) fetchSmall(ctx context.Context, ref projectRef, dirs *folderDi
 			complete[i] = true
 
 			err = s.finishReceived(dirs, cur)
+			if err == nil && !cur.item.Unavailable {
+				s.e.noteTransfer(ref, cur.item.Entry.Path, s.peer, false, cur.written)
+			}
 			cur = nil
 
 			if err != nil {
@@ -808,6 +821,15 @@ func (s *session) fetchLarge(ctx context.Context, ref projectRef, dirs *folderDi
 		return err
 	}
 
+	// What is still missing is what crosses the wire.
+	var need int64
+
+	for i, c := range chunks {
+		if !have[i] {
+			need += c.Length
+		}
+	}
+
 	ok, err = s.fetchRanges(ctx, ref, e, f, chunks, have)
 	if err != nil {
 		return err
@@ -845,6 +867,7 @@ func (s *session) fetchLarge(ctx context.Context, ref projectRef, dirs *folderDi
 	}
 
 	s.e.stats.FilesReceived.Add(1)
+	s.e.noteTransfer(ref, e.Path, s.peer, false, need)
 
 	return dirs.tmp.SetMtime(it.TmpName, e.MtimeNS) //nolint:wrapcheck // a path error already
 }

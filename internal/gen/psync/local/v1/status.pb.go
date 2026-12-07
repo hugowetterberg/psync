@@ -258,6 +258,110 @@ func (SyncState) EnumDescriptor() ([]byte, []int) {
 	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{3}
 }
 
+type ActivityWindow int32
+
+const (
+	ActivityWindow_ACTIVITY_WINDOW_UNSPECIFIED ActivityWindow = 0
+	// The last hour, in five-minute intervals. The default.
+	ActivityWindow_ACTIVITY_WINDOW_HOUR ActivityWindow = 1
+	// The last day, in hours.
+	ActivityWindow_ACTIVITY_WINDOW_DAY ActivityWindow = 2
+)
+
+// Enum value maps for ActivityWindow.
+var (
+	ActivityWindow_name = map[int32]string{
+		0: "ACTIVITY_WINDOW_UNSPECIFIED",
+		1: "ACTIVITY_WINDOW_HOUR",
+		2: "ACTIVITY_WINDOW_DAY",
+	}
+	ActivityWindow_value = map[string]int32{
+		"ACTIVITY_WINDOW_UNSPECIFIED": 0,
+		"ACTIVITY_WINDOW_HOUR":        1,
+		"ACTIVITY_WINDOW_DAY":         2,
+	}
+)
+
+func (x ActivityWindow) Enum() *ActivityWindow {
+	p := new(ActivityWindow)
+	*p = x
+	return p
+}
+
+func (x ActivityWindow) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ActivityWindow) Descriptor() protoreflect.EnumDescriptor {
+	return file_psync_local_v1_status_proto_enumTypes[4].Descriptor()
+}
+
+func (ActivityWindow) Type() protoreflect.EnumType {
+	return &file_psync_local_v1_status_proto_enumTypes[4]
+}
+
+func (x ActivityWindow) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ActivityWindow.Descriptor instead.
+func (ActivityWindow) EnumDescriptor() ([]byte, []int) {
+	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{4}
+}
+
+// ActivityDirection picks which way the transfers went.
+type ActivityDirection int32
+
+const (
+	// Both ways.
+	ActivityDirection_ACTIVITY_DIRECTION_UNSPECIFIED ActivityDirection = 0
+	// Received from peers.
+	ActivityDirection_ACTIVITY_DIRECTION_INCOMING ActivityDirection = 1
+	// Sent to peers.
+	ActivityDirection_ACTIVITY_DIRECTION_OUTGOING ActivityDirection = 2
+)
+
+// Enum value maps for ActivityDirection.
+var (
+	ActivityDirection_name = map[int32]string{
+		0: "ACTIVITY_DIRECTION_UNSPECIFIED",
+		1: "ACTIVITY_DIRECTION_INCOMING",
+		2: "ACTIVITY_DIRECTION_OUTGOING",
+	}
+	ActivityDirection_value = map[string]int32{
+		"ACTIVITY_DIRECTION_UNSPECIFIED": 0,
+		"ACTIVITY_DIRECTION_INCOMING":    1,
+		"ACTIVITY_DIRECTION_OUTGOING":    2,
+	}
+)
+
+func (x ActivityDirection) Enum() *ActivityDirection {
+	p := new(ActivityDirection)
+	*p = x
+	return p
+}
+
+func (x ActivityDirection) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ActivityDirection) Descriptor() protoreflect.EnumDescriptor {
+	return file_psync_local_v1_status_proto_enumTypes[5].Descriptor()
+}
+
+func (ActivityDirection) Type() protoreflect.EnumType {
+	return &file_psync_local_v1_status_proto_enumTypes[5]
+}
+
+func (x ActivityDirection) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ActivityDirection.Descriptor instead.
+func (ActivityDirection) EnumDescriptor() ([]byte, []int) {
+	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{5}
+}
+
 type GetStatusRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Leave out the search for stale git locks. It walks every project's
@@ -1520,6 +1624,679 @@ func (x *WatchSyncSummaryResponse) GetSummary() *GetSyncSummaryResponse {
 	return nil
 }
 
+type GetSyncActivityRequest struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Window ActivityWindow         `protobuf:"varint,1,opt,name=window,proto3,enum=psync.local.v1.ActivityWindow" json:"window,omitempty"`
+	// Only this parent folder, by its shared ID, and only this project in
+	// it, when set.
+	FolderId      string            `protobuf:"bytes,2,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
+	Project       string            `protobuf:"bytes,3,opt,name=project,proto3" json:"project,omitempty"`
+	Direction     ActivityDirection `protobuf:"varint,4,opt,name=direction,proto3,enum=psync.local.v1.ActivityDirection" json:"direction,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSyncActivityRequest) Reset() {
+	*x = GetSyncActivityRequest{}
+	mi := &file_psync_local_v1_status_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSyncActivityRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSyncActivityRequest) ProtoMessage() {}
+
+func (x *GetSyncActivityRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_status_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSyncActivityRequest.ProtoReflect.Descriptor instead.
+func (*GetSyncActivityRequest) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *GetSyncActivityRequest) GetWindow() ActivityWindow {
+	if x != nil {
+		return x.Window
+	}
+	return ActivityWindow_ACTIVITY_WINDOW_UNSPECIFIED
+}
+
+func (x *GetSyncActivityRequest) GetFolderId() string {
+	if x != nil {
+		return x.FolderId
+	}
+	return ""
+}
+
+func (x *GetSyncActivityRequest) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+func (x *GetSyncActivityRequest) GetDirection() ActivityDirection {
+	if x != nil {
+		return x.Direction
+	}
+	return ActivityDirection_ACTIVITY_DIRECTION_UNSPECIFIED
+}
+
+// ProjectActivity is what moved in one project in one interval.
+type ProjectActivity struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	FolderId string                 `protobuf:"bytes,1,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
+	Project  string                 `protobuf:"bytes,2,opt,name=project,proto3" json:"project,omitempty"`
+	// Bytes that crossed the wire, the ways asked for: for a large file of
+	// which a few chunks changed, those chunks.
+	Bytes int64 `protobuf:"varint,3,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	// Files that moved; a file counts once however many peers it went to.
+	Files         int64 `protobuf:"varint,4,opt,name=files,proto3" json:"files,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProjectActivity) Reset() {
+	*x = ProjectActivity{}
+	mi := &file_psync_local_v1_status_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProjectActivity) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProjectActivity) ProtoMessage() {}
+
+func (x *ProjectActivity) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_status_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProjectActivity.ProtoReflect.Descriptor instead.
+func (*ProjectActivity) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ProjectActivity) GetFolderId() string {
+	if x != nil {
+		return x.FolderId
+	}
+	return ""
+}
+
+func (x *ProjectActivity) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+func (x *ProjectActivity) GetBytes() int64 {
+	if x != nil {
+		return x.Bytes
+	}
+	return 0
+}
+
+func (x *ProjectActivity) GetFiles() int64 {
+	if x != nil {
+		return x.Files
+	}
+	return 0
+}
+
+type ActivityInterval struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Start         *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=start,proto3" json:"start,omitempty"`
+	Projects      []*ProjectActivity     `protobuf:"bytes,2,rep,name=projects,proto3" json:"projects,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ActivityInterval) Reset() {
+	*x = ActivityInterval{}
+	mi := &file_psync_local_v1_status_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ActivityInterval) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ActivityInterval) ProtoMessage() {}
+
+func (x *ActivityInterval) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_status_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ActivityInterval.ProtoReflect.Descriptor instead.
+func (*ActivityInterval) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *ActivityInterval) GetStart() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Start
+	}
+	return nil
+}
+
+func (x *ActivityInterval) GetProjects() []*ProjectActivity {
+	if x != nil {
+		return x.Projects
+	}
+	return nil
+}
+
+type GetSyncActivityResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The length of an interval.
+	StepSeconds int64 `protobuf:"varint,1,opt,name=step_seconds,json=stepSeconds,proto3" json:"step_seconds,omitempty"`
+	// Oldest first; the last is the current one.
+	Intervals []*ActivityInterval `protobuf:"bytes,2,rep,name=intervals,proto3" json:"intervals,omitempty"`
+	// How quickly changes reconcile, in the folder or project and the
+	// direction asked for: outgoing is this machine's changes reaching
+	// peers, incoming peers' changes reaching this machine, as they report
+	// it; whatever the window.
+	Reconcile     *ReconcileTime `protobuf:"bytes,3,opt,name=reconcile,proto3" json:"reconcile,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetSyncActivityResponse) Reset() {
+	*x = GetSyncActivityResponse{}
+	mi := &file_psync_local_v1_status_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetSyncActivityResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetSyncActivityResponse) ProtoMessage() {}
+
+func (x *GetSyncActivityResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_status_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetSyncActivityResponse.ProtoReflect.Descriptor instead.
+func (*GetSyncActivityResponse) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *GetSyncActivityResponse) GetStepSeconds() int64 {
+	if x != nil {
+		return x.StepSeconds
+	}
+	return 0
+}
+
+func (x *GetSyncActivityResponse) GetIntervals() []*ActivityInterval {
+	if x != nil {
+		return x.Intervals
+	}
+	return nil
+}
+
+func (x *GetSyncActivityResponse) GetReconcile() *ReconcileTime {
+	if x != nil {
+		return x.Reconcile
+	}
+	return nil
+}
+
+// ReconcileTime is how long a change takes to be in place on the other
+// machine: from when the machine that made it noticed it to when the other
+// acknowledged it, on the clock of the machine that made it. Means are
+// weighted by the changes each acknowledgement covered.
+type ReconcileTime struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The mean over the last minute, and the samples it is taken from; 0
+	// with none.
+	CurrentMs int64 `protobuf:"varint,1,opt,name=current_ms,json=currentMs,proto3" json:"current_ms,omitempty"`
+	Samples   int32 `protobuf:"varint,2,opt,name=samples,proto3" json:"samples,omitempty"`
+	// The means of the last 60 minutes, oldest first, -1 for a minute
+	// without samples.
+	MinuteMs []int64 `protobuf:"varint,3,rep,packed,name=minute_ms,json=minuteMs,proto3" json:"minute_ms,omitempty"`
+	// When the latest sample was taken; unset with none in the last hour.
+	Last          *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=last,proto3" json:"last,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReconcileTime) Reset() {
+	*x = ReconcileTime{}
+	mi := &file_psync_local_v1_status_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReconcileTime) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReconcileTime) ProtoMessage() {}
+
+func (x *ReconcileTime) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_status_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReconcileTime.ProtoReflect.Descriptor instead.
+func (*ReconcileTime) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *ReconcileTime) GetCurrentMs() int64 {
+	if x != nil {
+		return x.CurrentMs
+	}
+	return 0
+}
+
+func (x *ReconcileTime) GetSamples() int32 {
+	if x != nil {
+		return x.Samples
+	}
+	return 0
+}
+
+func (x *ReconcileTime) GetMinuteMs() []int64 {
+	if x != nil {
+		return x.MinuteMs
+	}
+	return nil
+}
+
+func (x *ReconcileTime) GetLast() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Last
+	}
+	return nil
+}
+
+type WatchSyncActivityRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Window        ActivityWindow         `protobuf:"varint,1,opt,name=window,proto3,enum=psync.local.v1.ActivityWindow" json:"window,omitempty"`
+	FolderId      string                 `protobuf:"bytes,2,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
+	Project       string                 `protobuf:"bytes,3,opt,name=project,proto3" json:"project,omitempty"`
+	Direction     ActivityDirection      `protobuf:"varint,4,opt,name=direction,proto3,enum=psync.local.v1.ActivityDirection" json:"direction,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchSyncActivityRequest) Reset() {
+	*x = WatchSyncActivityRequest{}
+	mi := &file_psync_local_v1_status_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchSyncActivityRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchSyncActivityRequest) ProtoMessage() {}
+
+func (x *WatchSyncActivityRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_status_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchSyncActivityRequest.ProtoReflect.Descriptor instead.
+func (*WatchSyncActivityRequest) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *WatchSyncActivityRequest) GetWindow() ActivityWindow {
+	if x != nil {
+		return x.Window
+	}
+	return ActivityWindow_ACTIVITY_WINDOW_UNSPECIFIED
+}
+
+func (x *WatchSyncActivityRequest) GetFolderId() string {
+	if x != nil {
+		return x.FolderId
+	}
+	return ""
+}
+
+func (x *WatchSyncActivityRequest) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+func (x *WatchSyncActivityRequest) GetDirection() ActivityDirection {
+	if x != nil {
+		return x.Direction
+	}
+	return ActivityDirection_ACTIVITY_DIRECTION_UNSPECIFIED
+}
+
+type WatchSyncActivityResponse struct {
+	state         protoimpl.MessageState   `protogen:"open.v1"`
+	Activity      *GetSyncActivityResponse `protobuf:"bytes,1,opt,name=activity,proto3" json:"activity,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *WatchSyncActivityResponse) Reset() {
+	*x = WatchSyncActivityResponse{}
+	mi := &file_psync_local_v1_status_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WatchSyncActivityResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WatchSyncActivityResponse) ProtoMessage() {}
+
+func (x *WatchSyncActivityResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_status_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WatchSyncActivityResponse.ProtoReflect.Descriptor instead.
+func (*WatchSyncActivityResponse) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *WatchSyncActivityResponse) GetActivity() *GetSyncActivityResponse {
+	if x != nil {
+		return x.Activity
+	}
+	return nil
+}
+
+type ListTransfersRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	From     *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=from,proto3" json:"from,omitempty"`
+	To       *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=to,proto3" json:"to,omitempty"`
+	FolderId string                 `protobuf:"bytes,3,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
+	Project  string                 `protobuf:"bytes,4,opt,name=project,proto3" json:"project,omitempty"`
+	// At most this many; 200 when unset.
+	Limit         int32             `protobuf:"varint,5,opt,name=limit,proto3" json:"limit,omitempty"`
+	Direction     ActivityDirection `protobuf:"varint,6,opt,name=direction,proto3,enum=psync.local.v1.ActivityDirection" json:"direction,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTransfersRequest) Reset() {
+	*x = ListTransfersRequest{}
+	mi := &file_psync_local_v1_status_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTransfersRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTransfersRequest) ProtoMessage() {}
+
+func (x *ListTransfersRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_status_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTransfersRequest.ProtoReflect.Descriptor instead.
+func (*ListTransfersRequest) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *ListTransfersRequest) GetFrom() *timestamppb.Timestamp {
+	if x != nil {
+		return x.From
+	}
+	return nil
+}
+
+func (x *ListTransfersRequest) GetTo() *timestamppb.Timestamp {
+	if x != nil {
+		return x.To
+	}
+	return nil
+}
+
+func (x *ListTransfersRequest) GetFolderId() string {
+	if x != nil {
+		return x.FolderId
+	}
+	return ""
+}
+
+func (x *ListTransfersRequest) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+func (x *ListTransfersRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *ListTransfersRequest) GetDirection() ActivityDirection {
+	if x != nil {
+		return x.Direction
+	}
+	return ActivityDirection_ACTIVITY_DIRECTION_UNSPECIFIED
+}
+
+// Transfer is a file that moved, added up per direction and peer.
+type Transfer struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	FolderId string                 `protobuf:"bytes,1,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
+	Project  string                 `protobuf:"bytes,2,opt,name=project,proto3" json:"project,omitempty"`
+	Path     string                 `protobuf:"bytes,3,opt,name=path,proto3" json:"path,omitempty"`
+	// Sent to the peer, rather than received from it.
+	Sent   bool   `protobuf:"varint,4,opt,name=sent,proto3" json:"sent,omitempty"`
+	PeerId string `protobuf:"bytes,5,opt,name=peer_id,json=peerId,proto3" json:"peer_id,omitempty"`
+	Bytes  int64  `protobuf:"varint,6,opt,name=bytes,proto3" json:"bytes,omitempty"`
+	// When it last moved.
+	At            *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=at,proto3" json:"at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Transfer) Reset() {
+	*x = Transfer{}
+	mi := &file_psync_local_v1_status_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Transfer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Transfer) ProtoMessage() {}
+
+func (x *Transfer) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_status_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Transfer.ProtoReflect.Descriptor instead.
+func (*Transfer) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *Transfer) GetFolderId() string {
+	if x != nil {
+		return x.FolderId
+	}
+	return ""
+}
+
+func (x *Transfer) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+func (x *Transfer) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *Transfer) GetSent() bool {
+	if x != nil {
+		return x.Sent
+	}
+	return false
+}
+
+func (x *Transfer) GetPeerId() string {
+	if x != nil {
+		return x.PeerId
+	}
+	return ""
+}
+
+func (x *Transfer) GetBytes() int64 {
+	if x != nil {
+		return x.Bytes
+	}
+	return 0
+}
+
+func (x *Transfer) GetAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.At
+	}
+	return nil
+}
+
+type ListTransfersResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Transfers     []*Transfer            `protobuf:"bytes,1,rep,name=transfers,proto3" json:"transfers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListTransfersResponse) Reset() {
+	*x = ListTransfersResponse{}
+	mi := &file_psync_local_v1_status_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListTransfersResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListTransfersResponse) ProtoMessage() {}
+
+func (x *ListTransfersResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_status_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListTransfersResponse.ProtoReflect.Descriptor instead.
+func (*ListTransfersResponse) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_status_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ListTransfersResponse) GetTransfers() []*Transfer {
+	if x != nil {
+		return x.Transfers
+	}
+	return nil
+}
+
 var File_psync_local_v1_status_proto protoreflect.FileDescriptor
 
 const file_psync_local_v1_status_proto_rawDesc = "" +
@@ -1631,7 +2408,54 @@ const file_psync_local_v1_status_proto_rawDesc = "" +
 	"\x12first_scan_folders\x18\v \x01(\x05R\x10firstScanFolders\"\x19\n" +
 	"\x17WatchSyncSummaryRequest\"\\\n" +
 	"\x18WatchSyncSummaryResponse\x12@\n" +
-	"\asummary\x18\x01 \x01(\v2&.psync.local.v1.GetSyncSummaryResponseR\asummary*\xb6\x01\n" +
+	"\asummary\x18\x01 \x01(\v2&.psync.local.v1.GetSyncSummaryResponseR\asummary\"\xc8\x01\n" +
+	"\x16GetSyncActivityRequest\x126\n" +
+	"\x06window\x18\x01 \x01(\x0e2\x1e.psync.local.v1.ActivityWindowR\x06window\x12\x1b\n" +
+	"\tfolder_id\x18\x02 \x01(\tR\bfolderId\x12\x18\n" +
+	"\aproject\x18\x03 \x01(\tR\aproject\x12?\n" +
+	"\tdirection\x18\x04 \x01(\x0e2!.psync.local.v1.ActivityDirectionR\tdirection\"t\n" +
+	"\x0fProjectActivity\x12\x1b\n" +
+	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12\x18\n" +
+	"\aproject\x18\x02 \x01(\tR\aproject\x12\x14\n" +
+	"\x05bytes\x18\x03 \x01(\x03R\x05bytes\x12\x14\n" +
+	"\x05files\x18\x04 \x01(\x03R\x05files\"\x81\x01\n" +
+	"\x10ActivityInterval\x120\n" +
+	"\x05start\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x05start\x12;\n" +
+	"\bprojects\x18\x02 \x03(\v2\x1f.psync.local.v1.ProjectActivityR\bprojects\"\xb9\x01\n" +
+	"\x17GetSyncActivityResponse\x12!\n" +
+	"\fstep_seconds\x18\x01 \x01(\x03R\vstepSeconds\x12>\n" +
+	"\tintervals\x18\x02 \x03(\v2 .psync.local.v1.ActivityIntervalR\tintervals\x12;\n" +
+	"\treconcile\x18\x03 \x01(\v2\x1d.psync.local.v1.ReconcileTimeR\treconcile\"\x95\x01\n" +
+	"\rReconcileTime\x12\x1d\n" +
+	"\n" +
+	"current_ms\x18\x01 \x01(\x03R\tcurrentMs\x12\x18\n" +
+	"\asamples\x18\x02 \x01(\x05R\asamples\x12\x1b\n" +
+	"\tminute_ms\x18\x03 \x03(\x03R\bminuteMs\x12.\n" +
+	"\x04last\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x04last\"\xca\x01\n" +
+	"\x18WatchSyncActivityRequest\x126\n" +
+	"\x06window\x18\x01 \x01(\x0e2\x1e.psync.local.v1.ActivityWindowR\x06window\x12\x1b\n" +
+	"\tfolder_id\x18\x02 \x01(\tR\bfolderId\x12\x18\n" +
+	"\aproject\x18\x03 \x01(\tR\aproject\x12?\n" +
+	"\tdirection\x18\x04 \x01(\x0e2!.psync.local.v1.ActivityDirectionR\tdirection\"`\n" +
+	"\x19WatchSyncActivityResponse\x12C\n" +
+	"\bactivity\x18\x01 \x01(\v2'.psync.local.v1.GetSyncActivityResponseR\bactivity\"\x80\x02\n" +
+	"\x14ListTransfersRequest\x12.\n" +
+	"\x04from\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12*\n" +
+	"\x02to\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x02to\x12\x1b\n" +
+	"\tfolder_id\x18\x03 \x01(\tR\bfolderId\x12\x18\n" +
+	"\aproject\x18\x04 \x01(\tR\aproject\x12\x14\n" +
+	"\x05limit\x18\x05 \x01(\x05R\x05limit\x12?\n" +
+	"\tdirection\x18\x06 \x01(\x0e2!.psync.local.v1.ActivityDirectionR\tdirection\"\xc4\x01\n" +
+	"\bTransfer\x12\x1b\n" +
+	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12\x18\n" +
+	"\aproject\x18\x02 \x01(\tR\aproject\x12\x12\n" +
+	"\x04path\x18\x03 \x01(\tR\x04path\x12\x12\n" +
+	"\x04sent\x18\x04 \x01(\bR\x04sent\x12\x17\n" +
+	"\apeer_id\x18\x05 \x01(\tR\x06peerId\x12\x14\n" +
+	"\x05bytes\x18\x06 \x01(\x03R\x05bytes\x12*\n" +
+	"\x02at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x02at\"O\n" +
+	"\x15ListTransfersResponse\x126\n" +
+	"\ttransfers\x18\x01 \x03(\v2\x18.psync.local.v1.TransferR\ttransfers*\xb6\x01\n" +
 	"\fProjectState\x12\x1d\n" +
 	"\x19PROJECT_STATE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14PROJECT_STATE_ACTIVE\x10\x01\x12\x1a\n" +
@@ -1655,12 +2479,23 @@ const file_psync_local_v1_status_proto_rawDesc = "" +
 	"\x16SYNC_STATE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11SYNC_STATE_SYNCED\x10\x01\x12\x16\n" +
 	"\x12SYNC_STATE_SYNCING\x10\x02\x12\x18\n" +
-	"\x14SYNC_STATE_CONFLICTS\x10\x032\x83\x03\n" +
+	"\x14SYNC_STATE_CONFLICTS\x10\x03*d\n" +
+	"\x0eActivityWindow\x12\x1f\n" +
+	"\x1bACTIVITY_WINDOW_UNSPECIFIED\x10\x00\x12\x18\n" +
+	"\x14ACTIVITY_WINDOW_HOUR\x10\x01\x12\x17\n" +
+	"\x13ACTIVITY_WINDOW_DAY\x10\x02*y\n" +
+	"\x11ActivityDirection\x12\"\n" +
+	"\x1eACTIVITY_DIRECTION_UNSPECIFIED\x10\x00\x12\x1f\n" +
+	"\x1bACTIVITY_DIRECTION_INCOMING\x10\x01\x12\x1f\n" +
+	"\x1bACTIVITY_DIRECTION_OUTGOING\x10\x022\xb1\x05\n" +
 	"\rStatusService\x12P\n" +
 	"\tGetStatus\x12 .psync.local.v1.GetStatusRequest\x1a!.psync.local.v1.GetStatusResponse\x12V\n" +
 	"\vListHistory\x12\".psync.local.v1.ListHistoryRequest\x1a#.psync.local.v1.ListHistoryResponse\x12_\n" +
 	"\x0eGetSyncSummary\x12%.psync.local.v1.GetSyncSummaryRequest\x1a&.psync.local.v1.GetSyncSummaryResponse\x12g\n" +
-	"\x10WatchSyncSummary\x12'.psync.local.v1.WatchSyncSummaryRequest\x1a(.psync.local.v1.WatchSyncSummaryResponse0\x01B\xc0\x01\n" +
+	"\x10WatchSyncSummary\x12'.psync.local.v1.WatchSyncSummaryRequest\x1a(.psync.local.v1.WatchSyncSummaryResponse0\x01\x12b\n" +
+	"\x0fGetSyncActivity\x12&.psync.local.v1.GetSyncActivityRequest\x1a'.psync.local.v1.GetSyncActivityResponse\x12j\n" +
+	"\x11WatchSyncActivity\x12(.psync.local.v1.WatchSyncActivityRequest\x1a).psync.local.v1.WatchSyncActivityResponse0\x01\x12\\\n" +
+	"\rListTransfers\x12$.psync.local.v1.ListTransfersRequest\x1a%.psync.local.v1.ListTransfersResponseB\xc0\x01\n" +
 	"\x12com.psync.local.v1B\vStatusProtoP\x01ZCgithub.com/hugowetterberg/psync/internal/gen/psync/local/v1;localv1\xa2\x02\x03PLX\xaa\x02\x0ePsync.Local.V1\xca\x02\x0ePsync\\Local\\V1\xe2\x02\x1aPsync\\Local\\V1\\GPBMetadata\xea\x02\x10Psync::Local::V1b\x06proto3"
 
 var (
@@ -1675,67 +2510,100 @@ func file_psync_local_v1_status_proto_rawDescGZIP() []byte {
 	return file_psync_local_v1_status_proto_rawDescData
 }
 
-var file_psync_local_v1_status_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_psync_local_v1_status_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_psync_local_v1_status_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
+var file_psync_local_v1_status_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_psync_local_v1_status_proto_goTypes = []any{
-	(ProjectState)(0),                // 0: psync.local.v1.ProjectState
-	(ProjectPeerState)(0),            // 1: psync.local.v1.ProjectPeerState
-	(ChangeOp)(0),                    // 2: psync.local.v1.ChangeOp
-	(SyncState)(0),                   // 3: psync.local.v1.SyncState
-	(*GetStatusRequest)(nil),         // 4: psync.local.v1.GetStatusRequest
-	(*GetStatusResponse)(nil),        // 5: psync.local.v1.GetStatusResponse
-	(*PeerStatus)(nil),               // 6: psync.local.v1.PeerStatus
-	(*FolderStatus)(nil),             // 7: psync.local.v1.FolderStatus
-	(*ProjectStatus)(nil),            // 8: psync.local.v1.ProjectStatus
-	(*DemotedDirectory)(nil),         // 9: psync.local.v1.DemotedDirectory
-	(*ProjectPeer)(nil),              // 10: psync.local.v1.ProjectPeer
-	(*ConflictStatus)(nil),           // 11: psync.local.v1.ConflictStatus
-	(*StaleLock)(nil),                // 12: psync.local.v1.StaleLock
-	(*ListHistoryRequest)(nil),       // 13: psync.local.v1.ListHistoryRequest
-	(*ListHistoryResponse)(nil),      // 14: psync.local.v1.ListHistoryResponse
-	(*HistoryEntry)(nil),             // 15: psync.local.v1.HistoryEntry
-	(*GetSyncSummaryRequest)(nil),    // 16: psync.local.v1.GetSyncSummaryRequest
-	(*GetSyncSummaryResponse)(nil),   // 17: psync.local.v1.GetSyncSummaryResponse
-	(*WatchSyncSummaryRequest)(nil),  // 18: psync.local.v1.WatchSyncSummaryRequest
-	(*WatchSyncSummaryResponse)(nil), // 19: psync.local.v1.WatchSyncSummaryResponse
-	(*Peer)(nil),                     // 20: psync.local.v1.Peer
-	(*timestamppb.Timestamp)(nil),    // 21: google.protobuf.Timestamp
+	(ProjectState)(0),                 // 0: psync.local.v1.ProjectState
+	(ProjectPeerState)(0),             // 1: psync.local.v1.ProjectPeerState
+	(ChangeOp)(0),                     // 2: psync.local.v1.ChangeOp
+	(SyncState)(0),                    // 3: psync.local.v1.SyncState
+	(ActivityWindow)(0),               // 4: psync.local.v1.ActivityWindow
+	(ActivityDirection)(0),            // 5: psync.local.v1.ActivityDirection
+	(*GetStatusRequest)(nil),          // 6: psync.local.v1.GetStatusRequest
+	(*GetStatusResponse)(nil),         // 7: psync.local.v1.GetStatusResponse
+	(*PeerStatus)(nil),                // 8: psync.local.v1.PeerStatus
+	(*FolderStatus)(nil),              // 9: psync.local.v1.FolderStatus
+	(*ProjectStatus)(nil),             // 10: psync.local.v1.ProjectStatus
+	(*DemotedDirectory)(nil),          // 11: psync.local.v1.DemotedDirectory
+	(*ProjectPeer)(nil),               // 12: psync.local.v1.ProjectPeer
+	(*ConflictStatus)(nil),            // 13: psync.local.v1.ConflictStatus
+	(*StaleLock)(nil),                 // 14: psync.local.v1.StaleLock
+	(*ListHistoryRequest)(nil),        // 15: psync.local.v1.ListHistoryRequest
+	(*ListHistoryResponse)(nil),       // 16: psync.local.v1.ListHistoryResponse
+	(*HistoryEntry)(nil),              // 17: psync.local.v1.HistoryEntry
+	(*GetSyncSummaryRequest)(nil),     // 18: psync.local.v1.GetSyncSummaryRequest
+	(*GetSyncSummaryResponse)(nil),    // 19: psync.local.v1.GetSyncSummaryResponse
+	(*WatchSyncSummaryRequest)(nil),   // 20: psync.local.v1.WatchSyncSummaryRequest
+	(*WatchSyncSummaryResponse)(nil),  // 21: psync.local.v1.WatchSyncSummaryResponse
+	(*GetSyncActivityRequest)(nil),    // 22: psync.local.v1.GetSyncActivityRequest
+	(*ProjectActivity)(nil),           // 23: psync.local.v1.ProjectActivity
+	(*ActivityInterval)(nil),          // 24: psync.local.v1.ActivityInterval
+	(*GetSyncActivityResponse)(nil),   // 25: psync.local.v1.GetSyncActivityResponse
+	(*ReconcileTime)(nil),             // 26: psync.local.v1.ReconcileTime
+	(*WatchSyncActivityRequest)(nil),  // 27: psync.local.v1.WatchSyncActivityRequest
+	(*WatchSyncActivityResponse)(nil), // 28: psync.local.v1.WatchSyncActivityResponse
+	(*ListTransfersRequest)(nil),      // 29: psync.local.v1.ListTransfersRequest
+	(*Transfer)(nil),                  // 30: psync.local.v1.Transfer
+	(*ListTransfersResponse)(nil),     // 31: psync.local.v1.ListTransfersResponse
+	(*Peer)(nil),                      // 32: psync.local.v1.Peer
+	(*timestamppb.Timestamp)(nil),     // 33: google.protobuf.Timestamp
 }
 var file_psync_local_v1_status_proto_depIdxs = []int32{
-	6,  // 0: psync.local.v1.GetStatusResponse.peers:type_name -> psync.local.v1.PeerStatus
-	7,  // 1: psync.local.v1.GetStatusResponse.folders:type_name -> psync.local.v1.FolderStatus
-	11, // 2: psync.local.v1.GetStatusResponse.conflicts:type_name -> psync.local.v1.ConflictStatus
-	12, // 3: psync.local.v1.GetStatusResponse.stale_locks:type_name -> psync.local.v1.StaleLock
-	20, // 4: psync.local.v1.PeerStatus.peer:type_name -> psync.local.v1.Peer
-	8,  // 5: psync.local.v1.FolderStatus.projects:type_name -> psync.local.v1.ProjectStatus
+	8,  // 0: psync.local.v1.GetStatusResponse.peers:type_name -> psync.local.v1.PeerStatus
+	9,  // 1: psync.local.v1.GetStatusResponse.folders:type_name -> psync.local.v1.FolderStatus
+	13, // 2: psync.local.v1.GetStatusResponse.conflicts:type_name -> psync.local.v1.ConflictStatus
+	14, // 3: psync.local.v1.GetStatusResponse.stale_locks:type_name -> psync.local.v1.StaleLock
+	32, // 4: psync.local.v1.PeerStatus.peer:type_name -> psync.local.v1.Peer
+	10, // 5: psync.local.v1.FolderStatus.projects:type_name -> psync.local.v1.ProjectStatus
 	0,  // 6: psync.local.v1.ProjectStatus.state:type_name -> psync.local.v1.ProjectState
-	21, // 7: psync.local.v1.ProjectStatus.since:type_name -> google.protobuf.Timestamp
-	21, // 8: psync.local.v1.ProjectStatus.last_activity:type_name -> google.protobuf.Timestamp
-	21, // 9: psync.local.v1.ProjectStatus.next_scan:type_name -> google.protobuf.Timestamp
-	9,  // 10: psync.local.v1.ProjectStatus.demoted:type_name -> psync.local.v1.DemotedDirectory
-	10, // 11: psync.local.v1.ProjectStatus.peers:type_name -> psync.local.v1.ProjectPeer
-	21, // 12: psync.local.v1.ProjectStatus.scanned:type_name -> google.protobuf.Timestamp
+	33, // 7: psync.local.v1.ProjectStatus.since:type_name -> google.protobuf.Timestamp
+	33, // 8: psync.local.v1.ProjectStatus.last_activity:type_name -> google.protobuf.Timestamp
+	33, // 9: psync.local.v1.ProjectStatus.next_scan:type_name -> google.protobuf.Timestamp
+	11, // 10: psync.local.v1.ProjectStatus.demoted:type_name -> psync.local.v1.DemotedDirectory
+	12, // 11: psync.local.v1.ProjectStatus.peers:type_name -> psync.local.v1.ProjectPeer
+	33, // 12: psync.local.v1.ProjectStatus.scanned:type_name -> google.protobuf.Timestamp
 	1,  // 13: psync.local.v1.ProjectPeer.state:type_name -> psync.local.v1.ProjectPeerState
-	21, // 14: psync.local.v1.ConflictStatus.created:type_name -> google.protobuf.Timestamp
-	21, // 15: psync.local.v1.StaleLock.modified:type_name -> google.protobuf.Timestamp
-	15, // 16: psync.local.v1.ListHistoryResponse.entries:type_name -> psync.local.v1.HistoryEntry
+	33, // 14: psync.local.v1.ConflictStatus.created:type_name -> google.protobuf.Timestamp
+	33, // 15: psync.local.v1.StaleLock.modified:type_name -> google.protobuf.Timestamp
+	17, // 16: psync.local.v1.ListHistoryResponse.entries:type_name -> psync.local.v1.HistoryEntry
 	2,  // 17: psync.local.v1.HistoryEntry.op:type_name -> psync.local.v1.ChangeOp
-	21, // 18: psync.local.v1.HistoryEntry.at:type_name -> google.protobuf.Timestamp
+	33, // 18: psync.local.v1.HistoryEntry.at:type_name -> google.protobuf.Timestamp
 	3,  // 19: psync.local.v1.GetSyncSummaryResponse.state:type_name -> psync.local.v1.SyncState
-	17, // 20: psync.local.v1.WatchSyncSummaryResponse.summary:type_name -> psync.local.v1.GetSyncSummaryResponse
-	4,  // 21: psync.local.v1.StatusService.GetStatus:input_type -> psync.local.v1.GetStatusRequest
-	13, // 22: psync.local.v1.StatusService.ListHistory:input_type -> psync.local.v1.ListHistoryRequest
-	16, // 23: psync.local.v1.StatusService.GetSyncSummary:input_type -> psync.local.v1.GetSyncSummaryRequest
-	18, // 24: psync.local.v1.StatusService.WatchSyncSummary:input_type -> psync.local.v1.WatchSyncSummaryRequest
-	5,  // 25: psync.local.v1.StatusService.GetStatus:output_type -> psync.local.v1.GetStatusResponse
-	14, // 26: psync.local.v1.StatusService.ListHistory:output_type -> psync.local.v1.ListHistoryResponse
-	17, // 27: psync.local.v1.StatusService.GetSyncSummary:output_type -> psync.local.v1.GetSyncSummaryResponse
-	19, // 28: psync.local.v1.StatusService.WatchSyncSummary:output_type -> psync.local.v1.WatchSyncSummaryResponse
-	25, // [25:29] is the sub-list for method output_type
-	21, // [21:25] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	19, // 20: psync.local.v1.WatchSyncSummaryResponse.summary:type_name -> psync.local.v1.GetSyncSummaryResponse
+	4,  // 21: psync.local.v1.GetSyncActivityRequest.window:type_name -> psync.local.v1.ActivityWindow
+	5,  // 22: psync.local.v1.GetSyncActivityRequest.direction:type_name -> psync.local.v1.ActivityDirection
+	33, // 23: psync.local.v1.ActivityInterval.start:type_name -> google.protobuf.Timestamp
+	23, // 24: psync.local.v1.ActivityInterval.projects:type_name -> psync.local.v1.ProjectActivity
+	24, // 25: psync.local.v1.GetSyncActivityResponse.intervals:type_name -> psync.local.v1.ActivityInterval
+	26, // 26: psync.local.v1.GetSyncActivityResponse.reconcile:type_name -> psync.local.v1.ReconcileTime
+	33, // 27: psync.local.v1.ReconcileTime.last:type_name -> google.protobuf.Timestamp
+	4,  // 28: psync.local.v1.WatchSyncActivityRequest.window:type_name -> psync.local.v1.ActivityWindow
+	5,  // 29: psync.local.v1.WatchSyncActivityRequest.direction:type_name -> psync.local.v1.ActivityDirection
+	25, // 30: psync.local.v1.WatchSyncActivityResponse.activity:type_name -> psync.local.v1.GetSyncActivityResponse
+	33, // 31: psync.local.v1.ListTransfersRequest.from:type_name -> google.protobuf.Timestamp
+	33, // 32: psync.local.v1.ListTransfersRequest.to:type_name -> google.protobuf.Timestamp
+	5,  // 33: psync.local.v1.ListTransfersRequest.direction:type_name -> psync.local.v1.ActivityDirection
+	33, // 34: psync.local.v1.Transfer.at:type_name -> google.protobuf.Timestamp
+	30, // 35: psync.local.v1.ListTransfersResponse.transfers:type_name -> psync.local.v1.Transfer
+	6,  // 36: psync.local.v1.StatusService.GetStatus:input_type -> psync.local.v1.GetStatusRequest
+	15, // 37: psync.local.v1.StatusService.ListHistory:input_type -> psync.local.v1.ListHistoryRequest
+	18, // 38: psync.local.v1.StatusService.GetSyncSummary:input_type -> psync.local.v1.GetSyncSummaryRequest
+	20, // 39: psync.local.v1.StatusService.WatchSyncSummary:input_type -> psync.local.v1.WatchSyncSummaryRequest
+	22, // 40: psync.local.v1.StatusService.GetSyncActivity:input_type -> psync.local.v1.GetSyncActivityRequest
+	27, // 41: psync.local.v1.StatusService.WatchSyncActivity:input_type -> psync.local.v1.WatchSyncActivityRequest
+	29, // 42: psync.local.v1.StatusService.ListTransfers:input_type -> psync.local.v1.ListTransfersRequest
+	7,  // 43: psync.local.v1.StatusService.GetStatus:output_type -> psync.local.v1.GetStatusResponse
+	16, // 44: psync.local.v1.StatusService.ListHistory:output_type -> psync.local.v1.ListHistoryResponse
+	19, // 45: psync.local.v1.StatusService.GetSyncSummary:output_type -> psync.local.v1.GetSyncSummaryResponse
+	21, // 46: psync.local.v1.StatusService.WatchSyncSummary:output_type -> psync.local.v1.WatchSyncSummaryResponse
+	25, // 47: psync.local.v1.StatusService.GetSyncActivity:output_type -> psync.local.v1.GetSyncActivityResponse
+	28, // 48: psync.local.v1.StatusService.WatchSyncActivity:output_type -> psync.local.v1.WatchSyncActivityResponse
+	31, // 49: psync.local.v1.StatusService.ListTransfers:output_type -> psync.local.v1.ListTransfersResponse
+	43, // [43:50] is the sub-list for method output_type
+	36, // [36:43] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_psync_local_v1_status_proto_init() }
@@ -1749,8 +2617,8 @@ func file_psync_local_v1_status_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_psync_local_v1_status_proto_rawDesc), len(file_psync_local_v1_status_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   16,
+			NumEnums:      6,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

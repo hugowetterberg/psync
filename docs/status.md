@@ -71,6 +71,45 @@ machine: it walks the `.git` directory of every project, some 75 ms for
 170 repositories. `skip_stale_locks` leaves it out; the desktop app sets
 it everywhere but its Diagnostics tab.
 
+## Sync activity
+
+File sync notes every file it moves, in either direction, with the bytes
+that crossed the wire: for a large file of which a few chunks changed,
+those chunks, not the file's size. The notes are added up in memory per
+file, way and peer, and written to `sync_transfer` every two seconds in
+one transaction; the engine's hourly chores drop rows older than two
+days (`filesync.TransferRetention`). `StatusService.GetSyncActivity` sums
+them per project in five-minute or hourly intervals on the clock, the
+last one the current one, for a parent folder, a project or everything,
+received, sent or both; `WatchSyncActivity` sends that again whenever
+more is written or the window moves on, at most once a second, and
+`ListTransfers` lists the files of a span, the most bytes first. Both
+read `sync_transfer` by its time index.
+
+The **time to reconcile** rides along: how long a change took to be in
+place on the other machine, both ways. When a peer acknowledges a
+project's changes up to a sequence number, the changes in the newly
+acknowledged range that this machine made (`entry_version.modified_by`
+is this machine; what it applied from a peer and announced on is that
+peer's to time) are timed from their index time, when psync noticed
+them, to the acknowledgement: one sample per acknowledgement and
+project, with the number of changes and their mean, kept as outgoing.
+The machine then sends the peer a `ReconcileReport` on the sync stream
+with the same figures, and the peer keeps them as incoming. Both ends of
+every sample are on the clock of the machine that made the change, so
+the machines' clocks need not agree; a report dated in the receiver's
+future is dated now. A peer that does not know the message ignores it.
+A range of more than 2,000 changes, as after a first scan, is left out,
+and so is a change that waited more than an hour for a peer that was
+away.
+
+Samples are written to `reconcile_sample` with the transfers and pruned
+with them, so a restart keeps the hour. The response carries, for the
+direction asked for, their mean over the last minute and per minute over
+the hour, weighted by the changes each stands for. The stream looks
+again at every minute, which moves both on, and whenever more is
+written, at most once a second.
+
 ## `psync history <folder> <project> [path]`
 
 `StatusService.ListHistory` lists, newest first, what was applied to a

@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 	"github.com/hugowetterberg/psync/internal/rules"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // --- Peers -----------------------------------------------------------
@@ -469,4 +471,56 @@ func (b *Backend) Targets(ctx context.Context) ([]TargetInfo, error) {
 	}
 
 	return out, nil
+}
+
+// --- Activity ----------------------------------------------------------
+
+// ActivityQuery picks the activity to show: a window, the way it went,
+// and optionally one parent folder or project.
+type ActivityQuery struct {
+	Window    localv1.ActivityWindow
+	Direction localv1.ActivityDirection
+	FolderID  string
+	Project   string
+}
+
+// WatchActivity calls fn with what file sync moved, per project and
+// interval, and again each time that changes, until ctx ends or the
+// stream fails; it always returns an error.
+func (s *Session) WatchActivity(ctx context.Context, q ActivityQuery, fn func(*localv1.GetSyncActivityResponse)) error {
+	stream, err := s.c.Status.WatchSyncActivity(ctx, &localv1.WatchSyncActivityRequest{
+		Window: q.Window, Direction: q.Direction, FolderId: q.FolderID, Project: q.Project,
+	})
+	if err != nil {
+		return fmt.Errorf("watch sync activity: %w", err)
+	}
+
+	defer func() { _ = stream.Close() }()
+
+	for stream.Receive() {
+		fn(stream.Msg().GetActivity())
+	}
+
+	err = stream.Err()
+	if err != nil {
+		return fmt.Errorf("watch sync activity: %w", err)
+	}
+
+	return errActivityEnded
+}
+
+var errActivityEnded = errors.New("the sync activity stream ended")
+
+// Transfers lists the files that moved between two times, the most bytes
+// first.
+func (s *Session) Transfers(ctx context.Context, q ActivityQuery, from, to time.Time) ([]*localv1.Transfer, error) {
+	res, err := s.c.Status.ListTransfers(ctx, &localv1.ListTransfersRequest{
+		From: timestamppb.New(from), To: timestamppb.New(to), FolderId: q.FolderID, Project: q.Project,
+		Direction: q.Direction, Limit: 500,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list transfers: %w", err)
+	}
+
+	return res.GetTransfers(), nil
 }

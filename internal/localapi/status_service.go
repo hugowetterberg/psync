@@ -1,16 +1,19 @@
 package localapi
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/hugowetterberg/psync/internal/filesync"
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 	"github.com/hugowetterberg/psync/internal/gen/psync/local/v1/localv1connect"
 	"github.com/hugowetterberg/psync/internal/history"
@@ -30,6 +33,8 @@ type StatusService struct {
 	peer    *PeerService
 	rules   *rules.Store
 	changes ChangeSource
+
+	activity ActivitySource
 
 	stopOnce sync.Once
 	stopping chan struct{}
@@ -477,4 +482,226 @@ func summarize(rep *status.Report, pendingLarge int, ours peering.ProtocolRange)
 	}
 
 	return &res
+}
+
+// ActivitySource is what file sync recorded of what it moved.
+type ActivitySource interface {
+	Activity(ctx context.Context, q filesync.ActivityQuery, step time.Duration) ([]filesync.ActivityBucket, error)
+	Transfers(ctx context.Context, q filesync.ActivityQuery, limit int) ([]filesync.Transfer, error)
+	TransfersChanged() <-chan struct{}
+	Reconcile(ctx context.Context, q filesync.ActivityQuery) (filesync.ReconcileStats, error)
+}
+
+// SetActivity gives the service what it reports activity from.
+func (s *StatusService) SetActivity(a ActivitySource) {
+	s.activity = a
+}
+
+// activityWindow is a window's intervals: n of them, step long, the last
+// one the current one, on the clock.
+func activityWindow(w localv1.ActivityWindow, now time.Time) (from time.Time, step time.Duration, n int) {
+	step, n = 5*time.Minute, 12
+	if w == localv1.ActivityWindow_ACTIVITY_WINDOW_DAY {
+		step, n = time.Hour, 24
+	}
+
+	last := now.Truncate(step)
+
+	return last.Add(-time.Duration(n-1) * step), step, n
+}
+
+func activityDirection(d localv1.ActivityDirection) string {
+	switch d {
+	case localv1.ActivityDirection_ACTIVITY_DIRECTION_INCOMING:
+		return "in"
+	case localv1.ActivityDirection_ACTIVITY_DIRECTION_OUTGOING:
+		return "out"
+	case localv1.ActivityDirection_ACTIVITY_DIRECTION_UNSPECIFIED:
+	}
+
+	return ""
+}
+
+// GetSyncActivity implements localv1connect.StatusServiceHandler.
+func (s *StatusService) GetSyncActivity(
+	ctx context.Context, req *localv1.GetSyncActivityRequest,
+) (*localv1.GetSyncActivityResponse, error) {
+	return s.syncActivity(ctx, req.GetWindow(), req.GetFolderId(), req.GetProject(), req.GetDirection())
+}
+
+func (s *StatusService) syncActivity(
+	ctx context.Context, w localv1.ActivityWindow, folderID, project string, dir localv1.ActivityDirection,
+) (*localv1.GetSyncActivityResponse, error) {
+	if s.activity == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("no activity is recorded"))
+	}
+
+	from, step, n := activityWindow(w, time.Now())
+
+	q := filesync.ActivityQuery{
+		From: from, To: from.Add(time.Duration(n) * step), FolderID: folderID, Project: project,
+		Direction: activityDirection(dir),
+	}
+
+	buckets, err := s.activity.Activity(ctx, q, step)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+
+	res := localv1.GetSyncActivityResponse{StepSeconds: int64(step / time.Second)}
+
+	for i := range n {
+		res.Intervals = append(res.Intervals, &localv1.ActivityInterval{
+			Start: timestamppb.New(from.Add(time.Duration(i) * step)),
+		})
+	}
+
+	for _, b := range buckets {
+		i := int(b.Start.Sub(from) / step)
+		if i < 0 || i >= n {
+			continue
+		}
+
+		in := res.Intervals[i]
+		in.Projects = append(in.Projects, &localv1.ProjectActivity{
+			FolderId: b.FolderID, Project: b.Project, Bytes: b.Bytes, Files: b.Files,
+		})
+	}
+
+	for _, in := range res.Intervals {
+		slices.SortFunc(in.Projects, func(a, b *localv1.ProjectActivity) int {
+			return cmp.Or(cmp.Compare(b.GetBytes(), a.GetBytes()), strings.Compare(a.GetProject(), b.GetProject()))
+		})
+	}
+
+	rs, err := s.activity.Reconcile(ctx, filesync.ActivityQuery{
+		FolderID: folderID, Project: project, Direction: activityDirection(dir),
+	})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+
+	res.Reconcile = &localv1.ReconcileTime{
+		CurrentMs: rs.Current.Milliseconds(), Samples: int32(min(rs.Samples, math.MaxInt32)), //nolint:gosec // clamped
+	}
+
+	for _, m := range rs.Minutes {
+		ms := int64(-1)
+		if m >= 0 {
+			ms = m.Milliseconds()
+		}
+
+		res.Reconcile.MinuteMs = append(res.Reconcile.MinuteMs, ms)
+	}
+
+	if !rs.Last.IsZero() {
+		res.Reconcile.Last = timestamppb.New(rs.Last)
+	}
+
+	return &res, nil
+}
+
+// How WatchSyncActivity paces itself: it looks again when more was
+// recorded, but at most once every activityMinInterval, and at least at
+// the turn of every minute, which moves the time to reconcile's last
+// minute and its sparkline on, and every interval.
+const activityMinInterval = time.Second
+
+// WatchSyncActivity implements localv1connect.StatusServiceHandler.
+func (s *StatusService) WatchSyncActivity(
+	ctx context.Context, req *localv1.WatchSyncActivityRequest,
+	stream *connect.ServerStream[localv1.WatchSyncActivityResponse],
+) error {
+	var (
+		last *localv1.GetSyncActivityResponse
+		at   time.Time
+	)
+
+	for {
+		if s.activity == nil {
+			return connect.NewError(connect.CodeUnimplemented, errors.New("no activity is recorded"))
+		}
+
+		// Taken before the activity is read, so that a write meanwhile is
+		// not missed.
+		changed := []<-chan struct{}{s.stopping, s.activity.TransfersChanged()}
+
+		select {
+		case <-s.stopping:
+			return nil
+		default:
+		}
+
+		// Held back only when changes come quicker than the pace.
+		if wait := activityMinInterval - time.Since(at); !at.IsZero() && wait > 0 {
+			err := sleep(ctx, wait)
+			if err != nil {
+				return connect.NewError(connect.CodeCanceled, err)
+			}
+		}
+
+		at = time.Now()
+
+		res, err := s.syncActivity(ctx, req.GetWindow(), req.GetFolderId(), req.GetProject(), req.GetDirection())
+		if err != nil {
+			if ctx.Err() != nil {
+				return connect.NewError(connect.CodeCanceled, ctx.Err())
+			}
+
+			return err
+		}
+
+		if last == nil || !proto.Equal(res, last) {
+			err := stream.Send(&localv1.WatchSyncActivityResponse{Activity: res})
+			if err != nil {
+				return err //nolint:wrapcheck // the stream's own error
+			}
+
+			last = res
+		}
+
+		// Until more is written, or the next minute; intervals are whole
+		// minutes, so that covers the window moving on too.
+		next := time.Until(time.Now().Truncate(time.Minute).Add(time.Minute)) + 10*time.Millisecond
+
+		err = waitAny(ctx, next, changed)
+		if err != nil {
+			return connect.NewError(connect.CodeCanceled, err)
+		}
+	}
+}
+
+// ListTransfers implements localv1connect.StatusServiceHandler.
+func (s *StatusService) ListTransfers(
+	ctx context.Context, req *localv1.ListTransfersRequest,
+) (*localv1.ListTransfersResponse, error) {
+	if s.activity == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("no activity is recorded"))
+	}
+
+	limit := int(req.GetLimit())
+	if limit <= 0 {
+		limit = 200
+	}
+
+	q := filesync.ActivityQuery{
+		From: req.GetFrom().AsTime(), To: req.GetTo().AsTime(),
+		FolderID: req.GetFolderId(), Project: req.GetProject(), Direction: activityDirection(req.GetDirection()),
+	}
+
+	list, err := s.activity.Transfers(ctx, q, min(limit, 1000))
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+
+	var res localv1.ListTransfersResponse
+
+	for _, t := range list {
+		res.Transfers = append(res.Transfers, &localv1.Transfer{
+			FolderId: t.FolderID, Project: t.Project, Path: t.Path, Sent: t.Out, PeerId: t.Peer,
+			Bytes: t.Bytes, At: timestamppb.New(t.At),
+		})
+	}
+
+	return &res, nil
 }

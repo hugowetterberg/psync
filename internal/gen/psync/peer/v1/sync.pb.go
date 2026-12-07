@@ -226,6 +226,7 @@ type SyncMessage struct {
 	//	*SyncMessage_Chunks
 	//	*SyncMessage_GetRanges
 	//	*SyncMessage_Progress
+	//	*SyncMessage_ReconcileReport
 	Message       isSyncMessage_Message `protobuf_oneof:"message"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -340,6 +341,15 @@ func (x *SyncMessage) GetProgress() *Progress {
 	return nil
 }
 
+func (x *SyncMessage) GetReconcileReport() *ReconcileReport {
+	if x != nil {
+		if x, ok := x.Message.(*SyncMessage_ReconcileReport); ok {
+			return x.ReconcileReport
+		}
+	}
+	return nil
+}
+
 type isSyncMessage_Message interface {
 	isSyncMessage_Message()
 }
@@ -376,6 +386,10 @@ type SyncMessage_Progress struct {
 	Progress *Progress `protobuf:"bytes,8,opt,name=progress,proto3,oneof"`
 }
 
+type SyncMessage_ReconcileReport struct {
+	ReconcileReport *ReconcileReport `protobuf:"bytes,9,opt,name=reconcile_report,json=reconcileReport,proto3,oneof"`
+}
+
 func (*SyncMessage_Hello) isSyncMessage_Message() {}
 
 func (*SyncMessage_IndexUpdate) isSyncMessage_Message() {}
@@ -391,6 +405,8 @@ func (*SyncMessage_Chunks) isSyncMessage_Message() {}
 func (*SyncMessage_GetRanges) isSyncMessage_Message() {}
 
 func (*SyncMessage_Progress) isSyncMessage_Message() {}
+
+func (*SyncMessage_ReconcileReport) isSyncMessage_Message() {}
 
 // SyncHello opens the stream in each direction.
 type SyncHello struct {
@@ -1473,6 +1489,90 @@ func (x *Progress) GetDurableSeq() uint64 {
 	return 0
 }
 
+// ReconcileReport tells a peer how long the sender's changes to a project
+// took to be in place on it: from when the sender noticed them to when
+// the peer's Progress acknowledged them, both on the sender's clock. The
+// sender sends one for every acknowledgement that covered changes it can
+// time; the peer keeps them as the time its peers' changes take to reach
+// it. A peer that does not know the message ignores it.
+type ReconcileReport struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	FolderId string                 `protobuf:"bytes,1,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
+	Project  string                 `protobuf:"bytes,2,opt,name=project,proto3" json:"project,omitempty"`
+	// The changes timed, and their mean time to reconcile.
+	Changes       int64 `protobuf:"varint,3,opt,name=changes,proto3" json:"changes,omitempty"`
+	MeanLatencyNs int64 `protobuf:"varint,4,opt,name=mean_latency_ns,json=meanLatencyNs,proto3" json:"mean_latency_ns,omitempty"`
+	// When the acknowledgement arrived, in Unix nanoseconds.
+	AtNs          int64 `protobuf:"varint,5,opt,name=at_ns,json=atNs,proto3" json:"at_ns,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReconcileReport) Reset() {
+	*x = ReconcileReport{}
+	mi := &file_psync_peer_v1_sync_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReconcileReport) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReconcileReport) ProtoMessage() {}
+
+func (x *ReconcileReport) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_peer_v1_sync_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReconcileReport.ProtoReflect.Descriptor instead.
+func (*ReconcileReport) Descriptor() ([]byte, []int) {
+	return file_psync_peer_v1_sync_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *ReconcileReport) GetFolderId() string {
+	if x != nil {
+		return x.FolderId
+	}
+	return ""
+}
+
+func (x *ReconcileReport) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+func (x *ReconcileReport) GetChanges() int64 {
+	if x != nil {
+		return x.Changes
+	}
+	return 0
+}
+
+func (x *ReconcileReport) GetMeanLatencyNs() int64 {
+	if x != nil {
+		return x.MeanLatencyNs
+	}
+	return 0
+}
+
+func (x *ReconcileReport) GetAtNs() int64 {
+	if x != nil {
+		return x.AtNs
+	}
+	return 0
+}
+
 var File_psync_peer_v1_sync_proto protoreflect.FileDescriptor
 
 const file_psync_peer_v1_sync_proto_rawDesc = "" +
@@ -1481,7 +1581,7 @@ const file_psync_peer_v1_sync_proto_rawDesc = "" +
 	"\vSyncRequest\x124\n" +
 	"\amessage\x18\x01 \x01(\v2\x1a.psync.peer.v1.SyncMessageR\amessage\"D\n" +
 	"\fSyncResponse\x124\n" +
-	"\amessage\x18\x01 \x01(\v2\x1a.psync.peer.v1.SyncMessageR\amessage\"\xe9\x03\n" +
+	"\amessage\x18\x01 \x01(\v2\x1a.psync.peer.v1.SyncMessageR\amessage\"\xb6\x04\n" +
 	"\vSyncMessage\x120\n" +
 	"\x05hello\x18\x01 \x01(\v2\x18.psync.peer.v1.SyncHelloH\x00R\x05hello\x12?\n" +
 	"\findex_update\x18\x02 \x01(\v2\x1a.psync.peer.v1.IndexUpdateH\x00R\vindexUpdate\x126\n" +
@@ -1492,7 +1592,8 @@ const file_psync_peer_v1_sync_proto_rawDesc = "" +
 	"\x06chunks\x18\x06 \x01(\v2\x18.psync.peer.v1.ChunkListH\x00R\x06chunks\x129\n" +
 	"\n" +
 	"get_ranges\x18\a \x01(\v2\x18.psync.peer.v1.GetRangesH\x00R\tgetRanges\x125\n" +
-	"\bprogress\x18\b \x01(\v2\x17.psync.peer.v1.ProgressH\x00R\bprogressB\t\n" +
+	"\bprogress\x18\b \x01(\v2\x17.psync.peer.v1.ProgressH\x00R\bprogress\x12K\n" +
+	"\x10reconcile_report\x18\t \x01(\v2\x1e.psync.peer.v1.ReconcileReportH\x00R\x0freconcileReportB\t\n" +
 	"\amessage\"\x8a\x01\n" +
 	"\tSyncHello\x12\x19\n" +
 	"\bindex_id\x18\x01 \x01(\tR\aindexId\x124\n" +
@@ -1582,7 +1683,13 @@ const file_psync_peer_v1_sync_proto_rawDesc = "" +
 	"\vapplied_seq\x18\x03 \x01(\x04R\n" +
 	"appliedSeq\x12\x1f\n" +
 	"\vdurable_seq\x18\x04 \x01(\x04R\n" +
-	"durableSeq*h\n" +
+	"durableSeq\"\x9f\x01\n" +
+	"\x0fReconcileReport\x12\x1b\n" +
+	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12\x18\n" +
+	"\aproject\x18\x02 \x01(\tR\aproject\x12\x18\n" +
+	"\achanges\x18\x03 \x01(\x03R\achanges\x12&\n" +
+	"\x0fmean_latency_ns\x18\x04 \x01(\x03R\rmeanLatencyNs\x12\x13\n" +
+	"\x05at_ns\x18\x05 \x01(\x03R\x04atNs*h\n" +
 	"\tEntryKind\x12\x1a\n" +
 	"\x16ENTRY_KIND_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fENTRY_KIND_FILE\x10\x01\x12\x12\n" +
@@ -1610,29 +1717,30 @@ func file_psync_peer_v1_sync_proto_rawDescGZIP() []byte {
 }
 
 var file_psync_peer_v1_sync_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_psync_peer_v1_sync_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_psync_peer_v1_sync_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_psync_peer_v1_sync_proto_goTypes = []any{
-	(EntryKind)(0),       // 0: psync.peer.v1.EntryKind
-	(FileStatus)(0),      // 1: psync.peer.v1.FileStatus
-	(*SyncRequest)(nil),  // 2: psync.peer.v1.SyncRequest
-	(*SyncResponse)(nil), // 3: psync.peer.v1.SyncResponse
-	(*SyncMessage)(nil),  // 4: psync.peer.v1.SyncMessage
-	(*SyncHello)(nil),    // 5: psync.peer.v1.SyncHello
-	(*FolderState)(nil),  // 6: psync.peer.v1.FolderState
-	(*ProjectState)(nil), // 7: psync.peer.v1.ProjectState
-	(*Entry)(nil),        // 8: psync.peer.v1.Entry
-	(*IndexUpdate)(nil),  // 9: psync.peer.v1.IndexUpdate
-	(*FileRef)(nil),      // 10: psync.peer.v1.FileRef
-	(*GetFiles)(nil),     // 11: psync.peer.v1.GetFiles
-	(*FileData)(nil),     // 12: psync.peer.v1.FileData
-	(*FileBatch)(nil),    // 13: psync.peer.v1.FileBatch
-	(*GetChunkList)(nil), // 14: psync.peer.v1.GetChunkList
-	(*Chunk)(nil),        // 15: psync.peer.v1.Chunk
-	(*ChunkList)(nil),    // 16: psync.peer.v1.ChunkList
-	(*Range)(nil),        // 17: psync.peer.v1.Range
-	(*GetRanges)(nil),    // 18: psync.peer.v1.GetRanges
-	(*Progress)(nil),     // 19: psync.peer.v1.Progress
-	nil,                  // 20: psync.peer.v1.Entry.VersionEntry
+	(EntryKind)(0),          // 0: psync.peer.v1.EntryKind
+	(FileStatus)(0),         // 1: psync.peer.v1.FileStatus
+	(*SyncRequest)(nil),     // 2: psync.peer.v1.SyncRequest
+	(*SyncResponse)(nil),    // 3: psync.peer.v1.SyncResponse
+	(*SyncMessage)(nil),     // 4: psync.peer.v1.SyncMessage
+	(*SyncHello)(nil),       // 5: psync.peer.v1.SyncHello
+	(*FolderState)(nil),     // 6: psync.peer.v1.FolderState
+	(*ProjectState)(nil),    // 7: psync.peer.v1.ProjectState
+	(*Entry)(nil),           // 8: psync.peer.v1.Entry
+	(*IndexUpdate)(nil),     // 9: psync.peer.v1.IndexUpdate
+	(*FileRef)(nil),         // 10: psync.peer.v1.FileRef
+	(*GetFiles)(nil),        // 11: psync.peer.v1.GetFiles
+	(*FileData)(nil),        // 12: psync.peer.v1.FileData
+	(*FileBatch)(nil),       // 13: psync.peer.v1.FileBatch
+	(*GetChunkList)(nil),    // 14: psync.peer.v1.GetChunkList
+	(*Chunk)(nil),           // 15: psync.peer.v1.Chunk
+	(*ChunkList)(nil),       // 16: psync.peer.v1.ChunkList
+	(*Range)(nil),           // 17: psync.peer.v1.Range
+	(*GetRanges)(nil),       // 18: psync.peer.v1.GetRanges
+	(*Progress)(nil),        // 19: psync.peer.v1.Progress
+	(*ReconcileReport)(nil), // 20: psync.peer.v1.ReconcileReport
+	nil,                     // 21: psync.peer.v1.Entry.VersionEntry
 }
 var file_psync_peer_v1_sync_proto_depIdxs = []int32{
 	4,  // 0: psync.peer.v1.SyncRequest.message:type_name -> psync.peer.v1.SyncMessage
@@ -1645,26 +1753,27 @@ var file_psync_peer_v1_sync_proto_depIdxs = []int32{
 	16, // 7: psync.peer.v1.SyncMessage.chunks:type_name -> psync.peer.v1.ChunkList
 	18, // 8: psync.peer.v1.SyncMessage.get_ranges:type_name -> psync.peer.v1.GetRanges
 	19, // 9: psync.peer.v1.SyncMessage.progress:type_name -> psync.peer.v1.Progress
-	6,  // 10: psync.peer.v1.SyncHello.folders:type_name -> psync.peer.v1.FolderState
-	7,  // 11: psync.peer.v1.FolderState.projects:type_name -> psync.peer.v1.ProjectState
-	0,  // 12: psync.peer.v1.Entry.kind:type_name -> psync.peer.v1.EntryKind
-	20, // 13: psync.peer.v1.Entry.version:type_name -> psync.peer.v1.Entry.VersionEntry
-	8,  // 14: psync.peer.v1.IndexUpdate.entries:type_name -> psync.peer.v1.Entry
-	10, // 15: psync.peer.v1.GetFiles.files:type_name -> psync.peer.v1.FileRef
-	1,  // 16: psync.peer.v1.FileData.status:type_name -> psync.peer.v1.FileStatus
-	12, // 17: psync.peer.v1.FileBatch.files:type_name -> psync.peer.v1.FileData
-	10, // 18: psync.peer.v1.GetChunkList.file:type_name -> psync.peer.v1.FileRef
-	1,  // 19: psync.peer.v1.ChunkList.status:type_name -> psync.peer.v1.FileStatus
-	15, // 20: psync.peer.v1.ChunkList.chunks:type_name -> psync.peer.v1.Chunk
-	10, // 21: psync.peer.v1.GetRanges.file:type_name -> psync.peer.v1.FileRef
-	17, // 22: psync.peer.v1.GetRanges.ranges:type_name -> psync.peer.v1.Range
-	2,  // 23: psync.peer.v1.SyncService.Sync:input_type -> psync.peer.v1.SyncRequest
-	3,  // 24: psync.peer.v1.SyncService.Sync:output_type -> psync.peer.v1.SyncResponse
-	24, // [24:25] is the sub-list for method output_type
-	23, // [23:24] is the sub-list for method input_type
-	23, // [23:23] is the sub-list for extension type_name
-	23, // [23:23] is the sub-list for extension extendee
-	0,  // [0:23] is the sub-list for field type_name
+	20, // 10: psync.peer.v1.SyncMessage.reconcile_report:type_name -> psync.peer.v1.ReconcileReport
+	6,  // 11: psync.peer.v1.SyncHello.folders:type_name -> psync.peer.v1.FolderState
+	7,  // 12: psync.peer.v1.FolderState.projects:type_name -> psync.peer.v1.ProjectState
+	0,  // 13: psync.peer.v1.Entry.kind:type_name -> psync.peer.v1.EntryKind
+	21, // 14: psync.peer.v1.Entry.version:type_name -> psync.peer.v1.Entry.VersionEntry
+	8,  // 15: psync.peer.v1.IndexUpdate.entries:type_name -> psync.peer.v1.Entry
+	10, // 16: psync.peer.v1.GetFiles.files:type_name -> psync.peer.v1.FileRef
+	1,  // 17: psync.peer.v1.FileData.status:type_name -> psync.peer.v1.FileStatus
+	12, // 18: psync.peer.v1.FileBatch.files:type_name -> psync.peer.v1.FileData
+	10, // 19: psync.peer.v1.GetChunkList.file:type_name -> psync.peer.v1.FileRef
+	1,  // 20: psync.peer.v1.ChunkList.status:type_name -> psync.peer.v1.FileStatus
+	15, // 21: psync.peer.v1.ChunkList.chunks:type_name -> psync.peer.v1.Chunk
+	10, // 22: psync.peer.v1.GetRanges.file:type_name -> psync.peer.v1.FileRef
+	17, // 23: psync.peer.v1.GetRanges.ranges:type_name -> psync.peer.v1.Range
+	2,  // 24: psync.peer.v1.SyncService.Sync:input_type -> psync.peer.v1.SyncRequest
+	3,  // 25: psync.peer.v1.SyncService.Sync:output_type -> psync.peer.v1.SyncResponse
+	25, // [25:26] is the sub-list for method output_type
+	24, // [24:25] is the sub-list for method input_type
+	24, // [24:24] is the sub-list for extension type_name
+	24, // [24:24] is the sub-list for extension extendee
+	0,  // [0:24] is the sub-list for field type_name
 }
 
 func init() { file_psync_peer_v1_sync_proto_init() }
@@ -1681,6 +1790,7 @@ func file_psync_peer_v1_sync_proto_init() {
 		(*SyncMessage_Chunks)(nil),
 		(*SyncMessage_GetRanges)(nil),
 		(*SyncMessage_Progress)(nil),
+		(*SyncMessage_ReconcileReport)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1688,7 +1798,7 @@ func file_psync_peer_v1_sync_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_psync_peer_v1_sync_proto_rawDesc), len(file_psync_peer_v1_sync_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   19,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

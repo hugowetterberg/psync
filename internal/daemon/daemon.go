@@ -466,6 +466,7 @@ func (d *Daemon) listen(ctx context.Context) error {
 	statusSvc := localapi.NewStatusService(d.info,
 		status.New(d.index, d.activity, d.sync, d.peers, d.statusOpts),
 		history.NewStore(d.db), d.peers, d.rules)
+	statusSvc.SetActivity(d.sync)
 	statusSvc.SetChanges(func() []<-chan struct{} {
 		return []<-chan struct{}{d.sync.Changed(), d.rules.Changed(), d.peers.Store().Changed()}
 	})

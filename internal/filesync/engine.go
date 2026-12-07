@@ -149,6 +149,8 @@ type Engine struct {
 	progress chan struct{}
 	// changed is closed and replaced on progress and on Notify.
 	changed chan struct{}
+	// xfers holds the transfers not yet written to sync_transfer.
+	xfers *transferLog
 }
 
 type appliedKey struct {
@@ -218,6 +220,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		applied:    make(map[appliedKey]treefs.Stat),
 		progress:   make(chan struct{}),
 		changed:    make(chan struct{}),
+		xfers:      newTransferLog(),
 	}
 
 	// Not derived from ctx: the engine lives until Close.
@@ -455,6 +458,9 @@ func (e *Engine) Run(ctx context.Context) error {
 	maintain := time.NewTicker(maintenanceInterval)
 	defer maintain.Stop()
 
+	flush := time.NewTicker(transferFlushInterval)
+	defer flush.Stop()
+
 	e.maintain(e.ctx)
 	e.startFirstScans()
 	e.dialPeers()
@@ -477,6 +483,11 @@ func (e *Engine) Run(ctx context.Context) error {
 			e.dialPeers()
 		case <-maintain.C:
 			e.maintain(e.ctx)
+		case <-flush.C:
+			err := e.flushTransfers(e.ctx)
+			if err != nil && e.ctx.Err() == nil {
+				e.log.Warn("record transfers", "err", err)
+			}
 		case <-poll.C:
 			seq, err := e.st.currentSeq(e.ctx)
 			if err == nil && seq != lastSeq {
@@ -498,6 +509,12 @@ func (e *Engine) Close() error {
 	e.cancel()
 	e.wg.Wait()
 	e.dq.Close()
+
+	// What moved since the last write, while the database is still open.
+	err := e.flushTransfers(context.Background())
+	if err != nil {
+		e.log.Warn("record transfers", "err", err)
+	}
 
 	return nil
 }
@@ -804,6 +821,11 @@ func (e *Engine) maintain(ctx context.Context) {
 	err = e.st.pruneChunks(ctx)
 	if err != nil && ctx.Err() == nil {
 		e.log.Warn("prune chunk index", "err", err)
+	}
+
+	err = e.pruneTransfers(ctx)
+	if err != nil && ctx.Err() == nil {
+		e.log.Warn("prune transfers", "err", err)
 	}
 }
 

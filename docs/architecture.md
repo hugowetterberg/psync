@@ -214,7 +214,7 @@ and the desktop app.
 | `DaemonService` | `GetInfo`: version, directories, schema, identity, protocol range |
 | `PeerService` | probing, adding, accepting, forgetting and listing peers |
 | `FolderService` | adding, joining and listing parent folders; opting out and in |
-| `StatusService` | the full status, the cheap summary the tray follows as a stream, a project's change history |
+| `StatusService` | the full status, the cheap summary the tray follows as a stream, a project's change history, sync activity and the time to reconcile |
 | `RuleService` | rules, approvals, their history and undo, pending large files |
 | `ConflictService` | listing, showing and resolving file conflicts |
 | `TrashService` | listing and restoring the trash |
