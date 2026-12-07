@@ -54,7 +54,12 @@ func scanRepoRows(rows *sql.Rows) ([]repoRow, []string, error) {
 		paths = append(paths, p)
 	}
 
-	return out, paths, rows.Err()
+	err := rows.Err()
+	if err != nil {
+		return nil, nil, fmt.Errorf("read repository rows: %w", err)
+	}
+
+	return out, paths, nil
 }
 
 // repos lists every live .git directory in the index.
@@ -139,8 +144,8 @@ func splitGitPath(p string) (gitDir, inside string, ok bool) {
 // can change what is replicated.
 func refRelevant(inside string) bool {
 	switch {
-	case inside == "", inside == "HEAD", inside == "packed-refs",
-		inside == "reftable", inside == "objects", inside == "refs",
+	case inside == "", inside == headRef, inside == "packed-refs",
+		inside == "reftable", inside == objectsDir, inside == refsDir,
 		inside == "logs/refs/stash":
 		return true
 	case path.Ext(inside) == ".lock":
@@ -251,7 +256,12 @@ SELECT name, value FROM git_ref_base WHERE peer = ? AND project = ? AND repo = ?
 		}
 	}
 
-	return refs, stash, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, nil, fmt.Errorf("read ref base: %w", err)
+	}
+
+	return refs, stash, nil
 }
 
 // setBase replaces the base of a repository with a peer. A peer that

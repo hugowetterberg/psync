@@ -393,12 +393,12 @@ var errAbsent = errors.New("no .git directory")
 func checkKey(k RepoKey) error {
 	err := pathsafe.CheckProjectName(k.Project)
 	if err != nil {
-		return err
+		return fmt.Errorf("check project name: %w", err)
 	}
 
 	err = pathsafe.CheckPath(k.GitDir)
 	if err != nil {
-		return err
+		return fmt.Errorf("check repository path: %w", err)
 	}
 
 	gitDir, inside, ok := splitGitPath(k.GitDir)
@@ -816,7 +816,7 @@ func (r repo) staleLocks(age time.Duration) ([]StaleLock, error) {
 		}
 	}
 
-	for _, name := range []string{"HEAD", "index", "packed-refs", "config", "shallow"} {
+	for _, name := range []string{headRef, "index", "packed-refs", "config", "shallow"} {
 		check(name + ".lock")
 	}
 

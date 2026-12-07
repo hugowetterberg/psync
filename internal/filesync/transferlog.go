@@ -221,6 +221,7 @@ type ActivityBucket struct {
 func (e *Engine) Activity(ctx context.Context, q ActivityQuery, step time.Duration) ([]ActivityBucket, error) {
 	where, args := q.where()
 
+	//nolint:gosec // the conditions are fixed strings; the values are bound
 	rows, err := e.opts.DB.QueryContext(ctx, `
 SELECT (t.at_ns - ?) / ?, f.folder_id, p.name, sum(t.bytes), count(DISTINCT t.path)
 FROM sync_transfer t INDEXED BY sync_transfer_at
@@ -270,6 +271,7 @@ type Transfer struct {
 func (e *Engine) Transfers(ctx context.Context, q ActivityQuery, limit int) ([]Transfer, error) {
 	where, args := q.where()
 
+	//nolint:gosec // the conditions are fixed strings; the values are bound
 	rows, err := e.opts.DB.QueryContext(ctx, `
 SELECT f.folder_id, p.name, t.path, t.direction = 'out', t.peer, sum(t.bytes), max(t.at_ns)
 FROM sync_transfer t INDEXED BY sync_transfer_at

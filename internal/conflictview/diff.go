@@ -165,7 +165,7 @@ func writeHunk(sb *strings.Builder, a, b []string, hunk []edit) {
 		switch e.kind {
 		case opDel:
 			line = a[e.a]
-		default:
+		case opEqual, opIns:
 			line = b[e.b]
 		}
 

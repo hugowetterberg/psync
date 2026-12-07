@@ -338,7 +338,7 @@ func (s *Scanner) ScanFolderWith(ctx context.Context, f index.Folder, opts Folde
 
 	known, err := s.ix.Projects(ctx, f.ID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list known projects: %w", err)
 	}
 
 	for _, p := range known {
@@ -399,13 +399,13 @@ func (s *Scanner) scanDir(
 ) (_ *Result, outErr error) {
 	err := pathsafe.CheckProjectName(name)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("check project name: %w", err)
 	}
 
 	if dir != "" {
 		err := pathsafe.CheckPath(dir)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("check directory: %w", err)
 		}
 	}
 
@@ -431,7 +431,7 @@ func (s *Scanner) scanDir(
 
 	project, err := s.ix.Project(ctx, f.ID, name)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("look up project: %w", err)
 	}
 
 	engine, err := s.rules.Engine(ctx, f.FolderID, name)
@@ -441,7 +441,7 @@ func (s *Scanner) scanDir(
 
 	old, err := s.ix.EntriesUnder(ctx, project.ID, dir)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("load indexed entries: %w", err)
 	}
 
 	w := walker{
@@ -462,11 +462,13 @@ func (s *Scanner) scanDir(
 	}
 
 	root, err := openProject(parent, name)
-	if err != nil {
-		return nil, err
-	}
 
-	if root != nil {
+	switch {
+	case errors.Is(err, errProjectGone):
+		// A nil root walks nothing, so every entry becomes a tombstone.
+	case err != nil:
+		return nil, err
+	default:
 		defer func() { _ = root.Close() }()
 	}
 
@@ -489,13 +491,13 @@ func (s *Scanner) scanDir(
 	if dir == "" {
 		err := s.ix.SetScanned(ctx, project.ID, time.Now())
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("record scan time: %w", err)
 		}
 	}
 
 	w.res.Collisions, err = s.ix.Collisions(ctx, project.ID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("find collisions: %w", err)
 	}
 
 	w.res.Finished = time.Now()
@@ -516,12 +518,16 @@ func (s *Scanner) scanDir(
 	return w.res, nil
 }
 
-// openProject opens a project's directory. It returns a nil root, and no
-// error, when the project no longer exists.
+// errProjectGone is returned by openProject when the project no longer
+// exists.
+var errProjectGone = errors.New("project no longer exists")
+
+// openProject opens a project's directory. It returns errProjectGone when
+// the project no longer exists.
 func openProject(parent *os.Root, name string) (*os.Root, error) {
 	info, err := parent.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return nil, errProjectGone
 	}
 
 	if err != nil {
@@ -584,14 +590,14 @@ func offScanThread(fn func() error) error {
 func readDir(root *os.Root, name string) ([]fs.DirEntry, error) {
 	f, err := root.Open(name)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open directory: %w", err)
 	}
 
 	defer func() { _ = f.Close() }()
 
 	entries, err := f.ReadDir(-1)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read directory: %w", err)
 	}
 
 	slices.SortFunc(entries, func(a, b fs.DirEntry) int {
@@ -787,7 +793,7 @@ func (w *walker) visitDir(rel string, demoted bool) error {
 func (w *walker) visit(p string, demoted bool) error {
 	err := w.lim.files.Wait(w.ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("wait for the file rate limit: %w", err)
 	}
 
 	w.res.Visited++
@@ -950,7 +956,7 @@ func (w *walker) hash(p string, st fileStat) ([]byte, fileStat, error) {
 
 		info, err := w.root.Lstat(p)
 		if err != nil {
-			return nil, st, err
+			return nil, st, fmt.Errorf("inspect file: %w", err)
 		}
 
 		if !info.Mode().IsRegular() {
@@ -966,14 +972,14 @@ func (w *walker) hash(p string, st fileStat) ([]byte, fileStat, error) {
 func (w *walker) hashOnce(p string, pre fileStat) ([]byte, fileStat, error) {
 	f, err := w.root.OpenFile(p, openFlags, 0)
 	if err != nil {
-		return nil, pre, err
+		return nil, pre, fmt.Errorf("open file: %w", err)
 	}
 
 	defer func() { _ = f.Close() }()
 
 	info, err := f.Stat()
 	if err != nil {
-		return nil, pre, err
+		return nil, pre, fmt.Errorf("inspect open file: %w", err)
 	}
 
 	if !info.Mode().IsRegular() || !sameFile(pre, statOf(info)) {
@@ -989,7 +995,7 @@ func (w *walker) hashOnce(p string, pre fileStat) ([]byte, fileStat, error) {
 		if got > 0 {
 			werr := w.lim.bytes.WaitN(w.ctx, got)
 			if werr != nil {
-				return nil, pre, werr
+				return nil, pre, fmt.Errorf("wait for the byte rate limit: %w", werr)
 			}
 
 			if w.hashed != nil {
@@ -1005,13 +1011,13 @@ func (w *walker) hashOnce(p string, pre fileStat) ([]byte, fileStat, error) {
 		}
 
 		if err != nil {
-			return nil, pre, err
+			return nil, pre, fmt.Errorf("read file: %w", err)
 		}
 	}
 
 	info, err = f.Stat()
 	if err != nil {
-		return nil, pre, err
+		return nil, pre, fmt.Errorf("inspect read file: %w", err)
 	}
 
 	post := statOf(info)

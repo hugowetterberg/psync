@@ -27,12 +27,12 @@ func failAt(point string) (opts filesync.Options, arm func()) {
 	return opts, func() { armed.Store(true) }
 }
 
-func (p *peer) count(query string, args ...any) int {
+func (p *peer) count(query string) int {
 	p.t.Helper()
 
 	var n int
 
-	err := p.Daemon.DB().QueryRowContext(p.t.Context(), query, args...).Scan(&n)
+	err := p.Daemon.DB().QueryRowContext(p.t.Context(), query).Scan(&n)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -61,14 +61,14 @@ func (p *peer) crashAndRestart(powerLoss func()) {
 }
 
 // never fails the test if cond becomes true within a short while.
-func never(t testing.TB, what string, cond func() bool) {
-	t.Helper()
+func never(tb testing.TB, what string, cond func() bool) {
+	tb.Helper()
 
 	deadline := time.Now().Add(400 * time.Millisecond)
 
 	for time.Now().Before(deadline) {
 		if cond() {
-			t.Fatalf("%s", what)
+			tb.Fatalf("%s", what)
 		}
 
 		time.Sleep(10 * time.Millisecond)

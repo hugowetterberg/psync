@@ -350,7 +350,7 @@ func (s *session) hello() (*peerv1.SyncHello, error) {
 			}
 
 			ps.ResumeIndexId = pp.RecvIndexID
-			ps.ResumeSeq = uint64(pp.RecvSeq)
+			ps.ResumeSeq = counter(pp.RecvSeq)
 
 			fs.Projects = append(fs.Projects, &ps)
 		}
@@ -452,7 +452,7 @@ func (s *session) prepare(f index.Folder, p index.Project) (send bool, _ error) 
 	}
 
 	if state != nil && state.GetResumeIndexId() == e.indexID {
-		resume := int64(state.GetResumeSeq())
+		resume := localSeq(state.GetResumeSeq())
 		s.sent[p.ID] = resume
 
 		// What the peer resumes after, it has made durable, whether or
@@ -551,7 +551,7 @@ func (s *session) announce() error {
 				// tombstone back either.
 				err := e.stampProject(ctx, p.ID)
 				if err == nil {
-					_, err = e.st.releaseTombstones(ctx, p.ID)
+					err = e.st.releaseTombstones(ctx, p.ID)
 				}
 
 				if err != nil {
@@ -628,7 +628,7 @@ func (s *session) announceProject(f index.Folder, p index.Project, maxSeq int64)
 		u := peerv1.IndexUpdate{
 			FolderId: f.FolderID,
 			Project:  p.Name,
-			UpToSeq:  uint64(upTo),
+			UpToSeq:  counter(upTo),
 
 			ProjectGone: gone,
 		}
@@ -860,7 +860,7 @@ func (s *session) onProgress(p *peerv1.Progress) error {
 	}
 
 	id := ref.Project.ID
-	applied, durable := int64(p.GetAppliedSeq()), int64(p.GetDurableSeq())
+	applied, durable := localSeq(p.GetAppliedSeq()), localSeq(p.GetDurableSeq())
 
 	s.mu.Lock()
 
@@ -908,7 +908,7 @@ func (s *session) onProgress(p *peerv1.Progress) error {
 	}
 
 	if durable > 0 {
-		_, err = e.st.releaseTombstones(s.ctx, id)
+		err = e.st.releaseTombstones(s.ctx, id)
 		if err != nil {
 			return err
 		}
@@ -955,7 +955,7 @@ func (s *session) onIndexUpdate(u *peerv1.IndexUpdate) error {
 		ref:     projectRef{Folder: folder, Project: project},
 		peer:    s.peer,
 		indexID: s.remoteIndexID,
-		upTo:    int64(u.GetUpToSeq()),
+		upTo:    localSeq(u.GetUpToSeq()),
 
 		projectGone: u.GetProjectGone(),
 	}
@@ -1056,8 +1056,8 @@ func (w *projectWorker) apply(b *batch) error {
 			Progress: &peerv1.Progress{
 				FolderId:   b.ref.Folder.FolderID,
 				Project:    b.ref.Project.Name,
-				AppliedSeq: uint64(b.upTo),
-				DurableSeq: uint64(w.durable),
+				AppliedSeq: counter(b.upTo),
+				DurableSeq: counter(w.durable),
 			},
 		}})
 	}
@@ -1110,7 +1110,7 @@ func entryToProto(e Entry) *peerv1.Entry {
 		MtimeNs:    e.MtimeNS,
 		Version:    e.Version,
 		ModifiedBy: e.ModifiedBy,
-		Seq:        uint64(e.Seq),
+		Seq:        counter(e.Seq),
 	}
 }
 
@@ -1128,7 +1128,7 @@ func entryFromProto(p *peerv1.Entry) (Entry, error) {
 		MtimeNS:    p.GetMtimeNs(),
 		Version:    p.GetVersion(),
 		ModifiedBy: p.GetModifiedBy(),
-		Seq:        int64(p.GetSeq()),
+		Seq:        localSeq(p.GetSeq()),
 	}
 
 	switch p.GetKind() {
@@ -1138,6 +1138,8 @@ func entryFromProto(p *peerv1.Entry) (Entry, error) {
 		e.Kind = index.Dir
 	case peerv1.EntryKind_ENTRY_KIND_SYMLINK:
 		e.Kind = index.Symlink
+	case peerv1.EntryKind_ENTRY_KIND_UNSPECIFIED:
+		return Entry{}, fmt.Errorf("%q has no kind", e.Path)
 	default:
 		return Entry{}, fmt.Errorf("%q has no kind", e.Path)
 	}

@@ -15,13 +15,13 @@ import (
 
 // pair starts two paired peers, the first with a repository of one
 // commit that the second has received.
-func pair(t *testing.T, initArgs ...string) (a, b *peer) {
+func pair(t *testing.T) (a, b *peer) {
 	t.Helper()
 
 	a = startPeer(t, "a", gitsync.Options{})
 	b = startPeer(t, "b", gitsync.Options{})
 
-	a.initRepo(initArgs...)
+	a.initRepo()
 	pairAll(t, a, b)
 	sameRepo(t, a, b)
 
@@ -42,6 +42,8 @@ func packRefs(p *peer) {
 // storage runs a test against loose refs and against packed refs: pack is
 // called after every step that leaves new refs behind.
 func storage(t *testing.T, fn func(t *testing.T, pack func(peers ...*peer))) {
+	t.Helper()
+
 	t.Run("loose", func(t *testing.T) {
 		fn(t, func(...*peer) {})
 	})
@@ -56,6 +58,7 @@ func storage(t *testing.T, fn func(t *testing.T, pack func(peers ...*peer))) {
 }
 
 func TestCommitsBranchesAndStashesTravel(t *testing.T) {
+	//nolint:thelper // the test's own body, which storage runs under t.Run; not a helper.
 	storage(t, func(t *testing.T, pack func(...*peer)) {
 		a, b := pair(t)
 		pack(a, b)
@@ -137,6 +140,7 @@ func conflictRefs(p *peer) []string {
 }
 
 func TestStashesFollow(t *testing.T) {
+	//nolint:thelper // the test's own body, which storage runs under t.Run; not a helper.
 	storage(t, func(t *testing.T, pack func(...*peer)) {
 		a, b := pair(t)
 
@@ -211,6 +215,7 @@ func TestStashesFollow(t *testing.T) {
 }
 
 func TestConcurrentCommitsGiveConflictRef(t *testing.T) {
+	//nolint:thelper // the test's own body, which storage runs under t.Run; not a helper.
 	storage(t, func(t *testing.T, pack func(...*peer)) {
 		a, b := pair(t)
 		pack(a, b)

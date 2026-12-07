@@ -29,12 +29,12 @@ const clockFile = "clock"
 func PrepareFolder(parent string) error {
 	dir := filepath.Join(parent, pathsafe.PsyncDir)
 
-	err := os.Mkdir(dir, 0o700)
+	err := os.Mkdir(dir, 0o700) //nolint:gosec // parent is a folder the user configured, not untrusted input
 	if err != nil && !errors.Is(err, fs.ErrExist) {
 		return fmt.Errorf("create %s: %w", dir, err)
 	}
 
-	info, err := os.Lstat(dir)
+	info, err := os.Lstat(dir) //nolint:gosec // parent is a folder the user configured, not untrusted input
 	if err != nil {
 		return fmt.Errorf("inspect %s: %w", dir, err)
 	}
@@ -44,7 +44,7 @@ func PrepareFolder(parent string) error {
 	}
 
 	if info.Mode().Perm() != 0o700 {
-		err := os.Chmod(dir, 0o700)
+		err := os.Chmod(dir, 0o700) //nolint:gosec // parent is a folder the user configured, not untrusted input
 		if err != nil {
 			return fmt.Errorf("restrict %s: %w", dir, err)
 		}

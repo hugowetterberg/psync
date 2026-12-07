@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -27,7 +28,7 @@ type fakeJournal struct {
 func newFakeJournal(t *testing.T) *fakeJournal {
 	t.Helper()
 
-	dir, err := os.MkdirTemp("", "psync-journal")
+	dir, err := os.MkdirTemp("", "psync-journal") //nolint:usetesting // A unix socket path must fit in 107 bytes.
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +95,7 @@ func decodeNative(t *testing.T, data []byte) map[string]string {
 
 	for {
 		line, err := r.ReadString('\n')
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return fields
 		}
 

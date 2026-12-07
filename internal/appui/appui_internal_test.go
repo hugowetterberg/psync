@@ -21,11 +21,11 @@ import (
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 )
 
-func must(t testing.TB, err error) {
-	t.Helper()
+func must(tb testing.TB, err error) {
+	tb.Helper()
 
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 }
 
@@ -1109,7 +1109,8 @@ func TestErrorLineTakesNoRoom(t *testing.T) {
 
 	u.Refresh()
 
-	if !read(onUI, u.messageBox.Visible) || !strings.Contains(read(onUI, func() string { return u.message.Text }), "not running") {
+	message := read(onUI, func() string { return u.message.Text })
+	if !read(onUI, u.messageBox.Visible) || !strings.Contains(message, "not running") {
 		t.Error("the error line does not show the error")
 	}
 

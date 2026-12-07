@@ -319,6 +319,7 @@ func (a *adaptive) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 		x -= w
 		objs[i].Move(fyne.NewPos(x, (size.Height-m.Height)/2))
 		objs[i].Resize(fyne.NewSize(w, m.Height))
+
 		x -= a.gap
 	}
 
@@ -373,6 +374,7 @@ func (m *metaColumn) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 	above := size.Width < m.below
 	if above != m.above {
 		m.above = above
+
 		relayout()
 	}
 

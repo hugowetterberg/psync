@@ -13,7 +13,7 @@ type StatusReport struct {
 	Self       PeerRef         `json:"self"`
 	Peers      []PeerOnline    `json:"peers"`
 	Folders    []FolderSummary `json:"folders"`
-	StaleLocks []StaleLock     `json:"stale_locks,omitempty" jsonschema:"git lock files older than a git command takes; psync never removes them"`
+	StaleLocks []StaleLock     `json:"stale_locks,omitempty" jsonschema:"git lock files older than a git command takes; psync never removes them"` //nolint:lll // a struct tag cannot be split across lines
 }
 
 // PeerOnline is a paired peer and whether it is connected.
@@ -36,7 +36,7 @@ type FolderSummary struct {
 // ProjectSummary is a project's activity on this machine.
 type ProjectSummary struct {
 	Name          string     `json:"name"`
-	State         string     `json:"state" jsonschema:"active (watched), inactive or dormant (scanned on a schedule), opted-out or unknown"`
+	State         string     `json:"state" jsonschema:"active (watched), inactive or dormant (scanned on a schedule), opted-out or unknown"` //nolint:lll // a struct tag cannot be split across lines
 	LastActivity  time.Time  `json:"last_activity,omitzero"`
 	NextScan      time.Time  `json:"next_scan,omitzero"`
 	Demoted       []Demotion `json:"demoted,omitempty" jsonschema:"directories polled rather than watched, and why"`

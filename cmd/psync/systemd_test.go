@@ -15,7 +15,6 @@ import (
 
 	"github.com/hugowetterberg/psync/internal/daemontest"
 	"github.com/hugowetterberg/psync/internal/systemd"
-
 	_ "modernc.org/sqlite"
 )
 
@@ -41,6 +40,7 @@ func TestUnderSystemdUserUnit(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "psync")
 
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".")
+
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 
 	out, err := build.CombinedOutput()

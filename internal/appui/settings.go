@@ -149,6 +149,7 @@ func (v *diagnosticsView) load(ctx context.Context, s *app.Session, snap *snapsh
 		v.demoted.Refresh()
 
 		rows = nil
+
 		for _, l := range st.StaleLocks {
 			path := folderName(snap.folder(l.GetFolderId()).GetPath()) + "/" + l.GetProject() + "/" + l.GetPath()
 			rows = append(rows, fill(mono(path), muted("since "+clock(l.GetModified().AsTime(), snap.now))))

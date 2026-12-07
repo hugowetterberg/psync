@@ -43,9 +43,9 @@ func TestFolderAddJoinAndOptOut(t *testing.T) {
 		t.Fatalf("folder add exited %d: %s", code, out)
 	}
 
-	// The ID is the second to last word of the hint.
-	fields := strings.Fields(out[strings.Index(out, "psync folder join"):])
-	id := fields[3]
+	// The ID is the first word after the join command in the hint.
+	_, hint, _ := strings.Cut(out, "psync folder join")
+	id := strings.Fields(hint)[0]
 
 	if _, err := os.Stat(filepath.Join(rootA, ".psync")); err != nil {
 		t.Errorf("the folder was not prepared: %v", err)

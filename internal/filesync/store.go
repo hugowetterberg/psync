@@ -240,7 +240,7 @@ AND NOT EXISTS (SELECT 1 FROM intent i
 			}
 
 			err = versions.put(ctx, c.path,
-				old.With(s.self, uint64(c.seq)), s.self, c.seq)
+				old.With(s.self, counter(c.seq)), s.self, c.seq)
 			if err != nil {
 				return err
 			}
@@ -321,7 +321,7 @@ func scanEntry(row rowScanner) (e Entry, stamped bool, err error) {
 	err = row.Scan(&e.Path, &e.Kind, &deleted, &e.Hash, &target, &exec,
 		&e.Size, &e.MtimeNS, &e.Seq, &version, &modifiedBy, &vseq)
 	if err != nil {
-		return Entry{}, false, err
+		return Entry{}, false, fmt.Errorf("scan entry: %w", err)
 	}
 
 	e.Deleted = deleted != 0
@@ -408,7 +408,12 @@ func (s *store) queryEntries(
 		}
 	}
 
-	return rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return fmt.Errorf("read entries: %w", err)
+	}
+
+	return nil
 }
 
 // liveChildren returns the live entries below dir, with whether each is
@@ -436,7 +441,12 @@ WHERE e.project = ? AND e.path >= ? AND e.path < ? AND e.deleted = 0`,
 		allStamped = allStamped && stamped
 	}
 
-	return out, allStamped, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, false, fmt.Errorf("list children of %q: %w", dir, err)
+	}
+
+	return out, allStamped, nil
 }
 
 // liveEntries returns every live entry of a project, and the paths of
@@ -466,7 +476,12 @@ WHERE e.project = ? AND e.deleted = 0`, project)
 		}
 	}
 
-	return out, unstamped, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, nil, fmt.Errorf("list live entries: %w", err)
+	}
+
+	return out, unstamped, nil
 }
 
 // entriesAfter returns up to limit stamped entries of a project with a
@@ -499,14 +514,24 @@ ORDER BY e.seq LIMIT ?`, project, after, limit)
 		n++
 
 		if !stamped {
-			return entries, last, true, rows.Err()
+			err = rows.Err()
+			if err != nil {
+				return nil, 0, false, fmt.Errorf("list entries: %w", err)
+			}
+
+			return entries, last, true, nil
 		}
 
 		entries = append(entries, e)
 		last = e.Seq
 	}
 
-	return entries, last, n >= limit, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, 0, false, fmt.Errorf("list entries: %w", err)
+	}
+
+	return entries, last, n >= limit, nil
 }
 
 // changedProjects returns, for every project with an entry above after,
@@ -537,7 +562,12 @@ WHERE seq > ? GROUP BY project`, after)
 		out[p] = seq
 	}
 
-	return out, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, fmt.Errorf("find changed projects: %w", err)
+	}
+
+	return out, nil
 }
 
 // projectMaxSeq is the highest sequence number among a project's entries.
@@ -711,7 +741,7 @@ func scanIntent(row rowScanner) (intent, error) {
 		&exec, &e.Size, &e.MtimeNS, &version, &e.ModifiedBy, &in.TmpName,
 		&in.Peer, &in.State)
 	if err != nil {
-		return intent{}, err
+		return intent{}, fmt.Errorf("scan intent: %w", err)
 	}
 
 	e.Deleted = deleted != 0
@@ -745,7 +775,12 @@ func (s *store) intents(ctx context.Context) ([]intent, error) {
 		out = append(out, in)
 	}
 
-	return out, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, fmt.Errorf("list intents: %w", err)
+	}
+
+	return out, nil
 }
 
 // projectIntents returns the intent rows of a project, by path.
@@ -768,7 +803,12 @@ func (s *store) projectIntents(ctx context.Context, project int64) (map[string]*
 		out[in.Entry.Path] = &in
 	}
 
-	return out, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, fmt.Errorf("list intents: %w", err)
+	}
+
+	return out, nil
 }
 
 // touchUnstamped gives an entry that changed locally a fresh sequence
@@ -793,7 +833,7 @@ WHERE e.project = ? AND e.path = ? AND (v.seq IS NULL OR v.seq != e.seq)`,
 
 	seq, err := index.NextSeq(ctx, tx)
 	if err != nil {
-		return err
+		return fmt.Errorf("allocate a sequence number: %w", err)
 	}
 
 	_, err = tx.ExecContext(ctx,
@@ -925,16 +965,19 @@ FROM peer_project WHERE project = ?`, project)
 		out[peer] = pp
 	}
 
-	return out, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, fmt.Errorf("list peers of project: %w", err)
+	}
+
+	return out, nil
 }
 
 // releaseTombstones drops the tombstones of a project that every peer
-// holding the project has made durable, and returns how many. With no
-// peer holding it, every tombstone goes: there is nobody to tell.
-func (s *store) releaseTombstones(ctx context.Context, project int64) (int64, error) {
-	var released int64
-
-	err := s.inTx(ctx, func(tx *sql.Tx) error {
+// holding the project has made durable. With no peer holding it, every
+// tombstone goes: there is nobody to tell.
+func (s *store) releaseTombstones(ctx context.Context, project int64) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
 DELETE FROM entry WHERE project = ?1 AND deleted = 1
 AND seq <= coalesce((SELECT min(ack_durable) FROM peer_project
@@ -948,7 +991,7 @@ AND EXISTS (SELECT 1 FROM entry_version v
 			return fmt.Errorf("release tombstones: %w", err)
 		}
 
-		released, err = res.RowsAffected()
+		released, err := res.RowsAffected()
 		if err != nil {
 			return fmt.Errorf("release tombstones: %w", err)
 		}
@@ -969,8 +1012,6 @@ DELETE FROM entry_version WHERE project = ?1 AND NOT EXISTS (
 
 		return nil
 	})
-
-	return released, err
 }
 
 // --- Opt-out ---------------------------------------------------------
@@ -992,6 +1033,10 @@ func (s *store) optedOut(ctx context.Context, project int64) (bool, string, erro
 }
 
 // --- Trash and conflicts ---------------------------------------------
+
+// trashRecovered is the reason given to what goes to the trash while
+// recovering from an apply that a crash interrupted.
+const trashRecovered = "recovered"
 
 // TrashItem is an old local version kept in a parent folder's trash.
 type TrashItem struct {
@@ -1041,7 +1086,7 @@ func scanTrash(row rowScanner) (TrashItem, error) {
 	err := row.Scan(&t.ID, &t.FolderID, &t.folder, &t.Project, &t.Path, &t.Kind,
 		&t.Hash, &t.Size, &t.Reason, &t.Peer, &ns)
 	if err != nil {
-		return TrashItem{}, err
+		return TrashItem{}, fmt.Errorf("scan trash item: %w", err)
 	}
 
 	t.Trashed = time.Unix(0, ns)
@@ -1069,7 +1114,12 @@ func (s *store) trashItems(ctx context.Context, where string, args ...any) ([]Tr
 		out = append(out, t)
 	}
 
-	return out, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, fmt.Errorf("list trash: %w", err)
+	}
+
+	return out, nil
 }
 
 func (s *store) deleteTrash(ctx context.Context, id string) error {
@@ -1140,6 +1190,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 }
 
 func (s *store) conflicts(ctx context.Context, where string, args ...any) ([]Conflict, error) {
+	//nolint:gosec // callers pass fixed conditions; the values are bound
 	rows, err := s.db.QueryContext(ctx, `
 SELECT c.id, f.folder_id, c.folder, c.project, c.path, c.kind, c.reason,
        c.stored, c.loser_hash, c.loser_mtime_ns, c.loser_peer, c.winner_peer,
@@ -1175,7 +1226,12 @@ ORDER BY c.created_ns, c.id`, args...)
 		out = append(out, c)
 	}
 
-	return out, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, fmt.Errorf("list conflicts: %w", err)
+	}
+
+	return out, nil
 }
 
 // --- Chunk index -----------------------------------------------------
@@ -1203,7 +1259,12 @@ SELECT offset, length, hash FROM file_chunk WHERE file_hash = ? ORDER BY idx`,
 		out = append(out, c)
 	}
 
-	return out, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, fmt.Errorf("read chunk index: %w", err)
+	}
+
+	return out, nil
 }
 
 func (s *store) putChunks(ctx context.Context, fileHash []byte, chunks []Chunk) error {

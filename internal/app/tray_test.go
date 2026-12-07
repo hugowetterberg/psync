@@ -188,15 +188,21 @@ func TestTrayOf(t *testing.T) {
 	}{
 		{nil, app.TrayOffline, "psync: daemon not running"},
 		{&localv1.GetSyncSummaryResponse{State: localv1.SyncState_SYNC_STATE_SYNCED}, app.TraySynced, "psync: synced"},
-		{&localv1.GetSyncSummaryResponse{State: localv1.SyncState_SYNC_STATE_SYNCING, SyncingProjects: 2},
-			app.TraySyncing, "psync: syncing 2 projects"},
-		{&localv1.GetSyncSummaryResponse{State: localv1.SyncState_SYNC_STATE_SYNCING, FirstScanFolders: 1},
-			app.TraySyncing, "psync: first scan of 1 parent folder"},
+		{
+			&localv1.GetSyncSummaryResponse{State: localv1.SyncState_SYNC_STATE_SYNCING, SyncingProjects: 2},
+			app.TraySyncing, "psync: syncing 2 projects",
+		},
+		{
+			&localv1.GetSyncSummaryResponse{State: localv1.SyncState_SYNC_STATE_SYNCING, FirstScanFolders: 1},
+			app.TraySyncing, "psync: first scan of 1 parent folder",
+		},
 		{&localv1.GetSyncSummaryResponse{
 			State: localv1.SyncState_SYNC_STATE_SYNCING, SyncingProjects: 1, FirstScanFolders: 2,
 		}, app.TraySyncing, "psync: syncing 1 project"},
-		{&localv1.GetSyncSummaryResponse{State: localv1.SyncState_SYNC_STATE_CONFLICTS, Conflicts: 3},
-			app.TrayConflicts, "psync: 3 conflicts"},
+		{
+			&localv1.GetSyncSummaryResponse{State: localv1.SyncState_SYNC_STATE_CONFLICTS, Conflicts: 3},
+			app.TrayConflicts, "psync: 3 conflicts",
+		},
 	}
 
 	for _, c := range cases {

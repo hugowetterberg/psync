@@ -62,7 +62,7 @@ func newProjectPage(u *UI) *projectPage {
 		folderID, name := p.folderID, p.name
 
 		u.act(func(ctx context.Context, s *app.Session) error {
-			return s.OptOutProject(ctx, folderID, name, u.Confirm) //nolint:wrapcheck // described by app.Describe
+			return s.OptOutProject(ctx, folderID, name, u.Confirm)
 		})
 	})
 
@@ -70,7 +70,7 @@ func newProjectPage(u *UI) *projectPage {
 		folderID, name := p.folderID, p.name
 
 		u.act(func(ctx context.Context, s *app.Session) error {
-			return s.OptInProject(ctx, folderID, name) //nolint:wrapcheck // described by app.Describe
+			return s.OptInProject(ctx, folderID, name)
 		})
 	})
 
@@ -83,6 +83,7 @@ func newProjectPage(u *UI) *projectPage {
 
 	history := u.iconButton("history", "History", func() {
 		folderID, name := p.folderID, p.name
+
 		u.showHistory([]historyScope{
 			{label: "This project", match: func(c *localv1.RuleChange) bool {
 				return changeIn(c, localv1.RuleTier_RULE_TIER_PROJECT, folderID, name)

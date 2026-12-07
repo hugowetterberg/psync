@@ -3,6 +3,7 @@ package activity
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -34,7 +35,7 @@ func (m *Manager) addWatch(abs string, ref *watchRef) error {
 	// repairs a watch it dropped behind our back.
 	err := m.w.Add(abs)
 	if err != nil {
-		return err
+		return fmt.Errorf("add watch: %w", err)
 	}
 
 	if old != nil && old.project != nil && old.project != ref.project {
@@ -234,14 +235,14 @@ func (p *project) demote(d scanner.Demotion) {
 func readDir(root *os.Root, name string) ([]fs.DirEntry, error) {
 	f, err := root.Open(name)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open directory: %w", err)
 	}
 
 	defer func() { _ = f.Close() }()
 
 	entries, err := f.ReadDir(-1)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read directory: %w", err)
 	}
 
 	slices.SortFunc(entries, func(a, b fs.DirEntry) int {

@@ -69,6 +69,7 @@ func (r repo) command(ctx context.Context, args ...string) *exec.Cmd {
 		"-c", "maintenance.auto=false",
 	}, args...)
 
+	//nolint:gosec // r.git is the git binary psync looked up, and psync builds the arguments.
 	cmd := exec.CommandContext(ctx, r.git, full...)
 	cmd.Dir = r.workTree
 	cmd.Env = gitEnv(r)
@@ -138,7 +139,7 @@ func (r repo) run(ctx context.Context, stdin io.Reader, args ...string) ([]byte,
 // isRepo reports whether the .git directory holds what git needs to see
 // a repository there.
 func (r repo) isRepo() bool {
-	for _, name := range []string{"HEAD", "objects", "refs"} {
+	for _, name := range []string{headRef, objectsDir, refsDir} {
 		_, err := os.Lstat(filepath.Join(r.gitDir, name))
 		if err != nil {
 			return false
@@ -163,7 +164,7 @@ func (r repo) unsupported() string {
 // directories and the HEAD git looks for. It does not run "git init",
 // which would write a config file; the config is synced as a file.
 func (r repo) initSkeleton(head string) error {
-	for _, dir := range []string{"objects", "refs", "refs/heads", "refs/tags"} {
+	for _, dir := range []string{objectsDir, refsDir, "refs/heads", "refs/tags"} {
 		err := os.MkdirAll(filepath.Join(r.gitDir, dir), 0o755)
 		if err != nil {
 			return fmt.Errorf("create repository skeleton: %w", err)
@@ -174,7 +175,7 @@ func (r repo) initSkeleton(head string) error {
 		head = symrefPrefix + "refs/heads/main"
 	}
 
-	f, err := os.OpenFile(filepath.Join(r.gitDir, "HEAD"),
+	f, err := os.OpenFile(filepath.Join(r.gitDir, headRef),
 		os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if errors.Is(err, fs.ErrExist) {
 		return nil
@@ -207,6 +208,13 @@ const (
 	stashRef     = "refs/stash"
 	headRef      = "HEAD"
 	symrefPrefix = "ref: "
+)
+
+// The directories in .git that hold the object database and the loose
+// refs.
+const (
+	objectsDir = "objects"
+	refsDir    = "refs"
 )
 
 func replicated(name string) bool {
@@ -291,7 +299,7 @@ func (r repo) readSnapshot(ctx context.Context) (*snapshot, error) {
 
 // readHead reads HEAD: "ref: <name>", or an object ID when detached.
 func (r repo) readHead() (string, error) {
-	data, err := os.ReadFile(filepath.Join(r.gitDir, "HEAD"))
+	data, err := os.ReadFile(filepath.Join(r.gitDir, headRef))
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", errNotRepo
 	}
@@ -494,7 +502,7 @@ func (r repo) indexPack(ctx context.Context, in io.Reader) (keep string, _ error
 	for sc.Scan() {
 		kind, hash, ok := strings.Cut(sc.Text(), "\t")
 		if ok && kind == "keep" && isOID(hash) {
-			return filepath.Join(r.gitDir, "objects", "pack", "pack-"+hash+".keep"), nil
+			return filepath.Join(r.gitDir, objectsDir, "pack", "pack-"+hash+".keep"), nil
 		}
 	}
 
@@ -508,7 +516,7 @@ const keepMessage = "psync"
 // removeStaleKeeps removes the .keep files psync left on packs: with one,
 // a pack is never repacked by gc.
 func (r repo) removeStaleKeeps() {
-	dir := filepath.Join(r.gitDir, "objects", "pack")
+	dir := filepath.Join(r.gitDir, objectsDir, "pack")
 
 	names, err := filepath.Glob(filepath.Join(dir, "pack-*.keep"))
 	if err != nil {
@@ -634,7 +642,7 @@ func (r repo) rebuildIndex(ctx context.Context) error {
 		return nil
 	}
 
-	_, err = r.run(ctx, nil, "read-tree", "HEAD")
+	_, err = r.run(ctx, nil, "read-tree", headRef)
 	if err != nil {
 		return err
 	}

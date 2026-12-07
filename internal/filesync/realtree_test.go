@@ -133,6 +133,7 @@ func TestFirstSyncRealTree(t *testing.T) {
 
 		if time.Since(lastLog) > time.Minute {
 			lastLog = time.Now()
+
 			t.Logf("waiting after %s", time.Since(start).Round(time.Second))
 		}
 
@@ -184,10 +185,10 @@ func TestFirstSyncRealTree(t *testing.T) {
 
 // connectedAndSettled reports whether the peer has a stream with every
 // peer of every project, and nothing left to send any of them.
-func (p *peer) connectedAndSettled(t testing.TB) bool {
-	t.Helper()
+func (p *peer) connectedAndSettled(tb testing.TB) bool {
+	tb.Helper()
 
-	ctx := t.Context()
+	ctx := tb.Context()
 
 	projects, err := p.Daemon.Index().Projects(ctx, p.folder.ID)
 	if err != nil || len(projects) == 0 {

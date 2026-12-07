@@ -151,7 +151,7 @@ func (w *writer) merge(from string, r Row, res *MergeResult) error {
 
 	res.Applied++
 
-	_, err = w.record(HistoryEntry{
+	err = w.record(HistoryEntry{
 		RuleID:     next.ID,
 		Action:     actionFor(old, &next),
 		Source:     SourcePeer,

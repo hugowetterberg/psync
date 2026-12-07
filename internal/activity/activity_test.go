@@ -173,7 +173,7 @@ func newEnvWithFiles(
 			e.clock.Advance(time.Millisecond)
 			e.m.Evaluate(ctx)
 
-			return e.scanCount(p, true) > 0
+			return e.scheduledScans(p) > 0
 		})
 	}
 
@@ -208,14 +208,15 @@ func (e *env) eventually(what string, cond func() bool) {
 	}
 }
 
-func (e *env) scanCount(project string, scheduled bool) int {
+// scheduledScans counts the scheduled scans of project.
+func (e *env) scheduledScans(project string) int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
 	n := 0
 
 	for _, s := range e.scans {
-		if s.Project == project && s.Scheduled == scheduled {
+		if s.Project == project && s.Scheduled {
 			n++
 		}
 	}
@@ -249,11 +250,11 @@ func (e *env) status(project string) activity.ProjectStatus {
 	return st
 }
 
-func (e *env) waitState(project string, want activity.State) {
+func (e *env) waitActive(project string) {
 	e.t.Helper()
 
-	e.eventually(project+" "+string(want), func() bool {
-		return e.status(project).State == want
+	e.eventually(project+" active", func() bool {
+		return e.status(project).State == activity.Active
 	})
 }
 
@@ -305,7 +306,7 @@ func (e *env) activate(project string) {
 		e.t.Fatal(err)
 	}
 
-	e.waitState(project, activity.Active)
+	e.waitActive(project)
 
 	if !wasActive && e.status(project).Since.Equal(e.clock.Now()) {
 		e.eventually(project+" scanned on activation", func() bool {
@@ -354,10 +355,12 @@ func (e *env) wholeScans(project string) int {
 	return n
 }
 
-// rest lets a project go inactive by advancing the clock past the active
+// rest lets project p go inactive by advancing the clock past the active
 // timeout.
-func (e *env) rest(project string) {
+func (e *env) rest() {
 	e.t.Helper()
+
+	const project = "p"
 
 	e.quiesce()
 
@@ -409,7 +412,7 @@ func TestStateTransitions(t *testing.T) {
 	}
 
 	// 24h without activity: inactive, with only the sentinels watched.
-	e.rest("p")
+	e.rest()
 
 	if dirs := e.m.WatchedDirs(e.folder.ID, "p"); !slices.Equal(dirs, []string{"", ".git"}) {
 		t.Errorf("inactive project watches %q, want the sentinels", dirs)
@@ -417,28 +420,28 @@ func TestStateTransitions(t *testing.T) {
 
 	// Hourly scans for the first 3 days.
 	since := e.status("p").Since
-	before := e.scanCount("p", true)
+	before := e.scheduledScans("p")
 
 	e.m.Evaluate(ctx)
-	e.eventually("hourly scan", func() bool { return e.scanCount("p", true) > before })
+	e.eventually("hourly scan", func() bool { return e.scheduledScans("p") > before })
 
 	if got := e.status("p").NextScan.Sub(e.clock.Now()); got != time.Hour {
 		t.Errorf("inactive project's next scan in %v, want 1h", got)
 	}
 
 	// Not due yet: nothing happens.
-	before = e.scanCount("p", true)
+	before = e.scheduledScans("p")
 
 	e.clock.Advance(30 * time.Minute)
 	e.m.Evaluate(ctx)
 	e.clock.Advance(30 * time.Minute)
 	e.m.Evaluate(ctx)
-	e.eventually("next hourly scan", func() bool { return e.scanCount("p", true) == before+1 })
+	e.eventually("next hourly scan", func() bool { return e.scheduledScans("p") == before+1 })
 
 	// Daily after 3 days.
 	e.clock.Advance(3*24*time.Hour - e.clock.Now().Sub(since))
 	e.m.Evaluate(ctx)
-	e.eventually("scan on day 3", func() bool { return e.scanCount("p", true) > before+1 })
+	e.eventually("scan on day 3", func() bool { return e.scheduledScans("p") > before+1 })
 
 	if got := e.status("p").NextScan.Sub(e.clock.Now()); got != 24*time.Hour {
 		t.Errorf("project inactive for 3 days next scanned in %v, want 24h", got)
@@ -457,10 +460,10 @@ func TestStateTransitions(t *testing.T) {
 		t.Errorf("dormant project watches %q, want the sentinels", dirs)
 	}
 
-	before = e.scanCount("p", true)
+	before = e.scheduledScans("p")
 
 	e.m.Evaluate(ctx)
-	e.eventually("dormant scan", func() bool { return e.scanCount("p", true) > before })
+	e.eventually("dormant scan", func() bool { return e.scheduledScans("p") > before })
 
 	if got := e.status("p").NextScan.Sub(e.clock.Now()); got != 7*24*time.Hour {
 		t.Errorf("dormant project next scanned in %v, want a week", got)
@@ -477,7 +480,7 @@ func TestStateTransitions(t *testing.T) {
 
 	e.clock.Advance(7 * 24 * time.Hour)
 	e.m.Evaluate(ctx)
-	e.waitState("p", activity.Active)
+	e.waitActive("p")
 
 	// The state survives in the database.
 	var state string
@@ -520,7 +523,7 @@ func TestScheduledScansAreSpreadOut(t *testing.T) {
 	e.quiesce()
 
 	// Every project is due now; only one scan starts per gap.
-	total := func() int { return e.scanCount("a", true) + e.scanCount("b", true) + e.scanCount("c", true) }
+	total := func() int { return e.scheduledScans("a") + e.scheduledScans("b") + e.scheduledScans("c") }
 	start := total()
 
 	e.clock.Advance(time.Hour)
@@ -558,6 +561,7 @@ func TestGitStatusWakesRestingProject(t *testing.T) {
 			"-c", "user.name=test", "-c", "user.email=test@example.com",
 		}, args...)...)
 		cmd.Dir = e.path("p")
+
 		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null",
 			"GIT_CONFIG_NOSYSTEM=1")
 
@@ -572,7 +576,7 @@ func TestGitStatusWakesRestingProject(t *testing.T) {
 	git("commit", "-q", "-m", "initial")
 
 	e.activate("p")
-	e.rest("p")
+	e.rest()
 
 	if dirs := e.m.WatchedDirs(e.folder.ID, "p"); !slices.Equal(dirs, []string{"", ".git"}) {
 		t.Fatalf("resting project watches %q", dirs)
@@ -584,14 +588,14 @@ func TestGitStatusWakesRestingProject(t *testing.T) {
 	// q's root sentinel fires after git log, so once q is awake, the
 	// events from git log have been handled.
 	writeFile(t, e.path("q", "new"), "x")
-	e.waitState("q", activity.Active)
+	e.waitActive("q")
 
 	if got := e.status("p").State; got != activity.Inactive {
 		t.Fatalf("git log woke the project: %s", got)
 	}
 
 	git("status")
-	e.waitState("p", activity.Active)
+	e.waitActive("p")
 }
 
 // Top-level changes wake a resting project through the root sentinel,
@@ -601,7 +605,7 @@ func TestRootSentinel(t *testing.T) {
 
 	e.activate("p")
 	e.activate("q")
-	e.rest("p")
+	e.rest()
 
 	if e.status("q").State != activity.Inactive {
 		t.Fatal("q not resting")
@@ -610,14 +614,14 @@ func TestRootSentinel(t *testing.T) {
 	// node_modules is ignored by default.
 	mkdir(t, e.path("p", "node_modules", "dep"))
 	writeFile(t, e.path("q", "new"), "x")
-	e.waitState("q", activity.Active)
+	e.waitActive("q")
 
 	if got := e.status("p").State; got != activity.Inactive {
 		t.Fatalf("an ignored directory woke the project: %s", got)
 	}
 
 	writeFile(t, e.path("p", "notes.txt"), "x")
-	e.waitState("p", activity.Active)
+	e.waitActive("p")
 	e.waitIndexed("p", "notes.txt")
 }
 
@@ -708,7 +712,7 @@ func TestProjectsComeAndGo(t *testing.T) {
 
 		return ok
 	})
-	e.waitState("fresh", activity.Active)
+	e.waitActive("fresh")
 	e.waitIndexed("fresh", "f")
 
 	err := os.RemoveAll(e.path("fresh"))
@@ -875,7 +879,7 @@ func TestDemotedDirectoriesArePolled(t *testing.T) {
 	e.waitIndexed("p", "data/5.json")
 
 	// Resting projects are not polled.
-	e.rest("p")
+	e.rest()
 	writeFile(t, e.path("p", "vendor", "lib", "h.go"), "x")
 	e.clock.Advance(activity.DefaultPollInterval)
 
@@ -921,7 +925,7 @@ func TestEchoSuppression(t *testing.T) {
 	e.activate("p")
 	e.activate("q")
 	e.activate("r")
-	e.rest("p")
+	e.rest()
 	e.activate("q")
 
 	// Resting: a write at the root would fire the sentinel.
@@ -933,7 +937,7 @@ func TestEchoSuppression(t *testing.T) {
 	// Events are handled in order, so once r has woken up, the echoes
 	// have been handled too.
 	writeFile(t, e.path("r", "edit"), "x")
-	e.waitState("r", activity.Active)
+	e.waitActive("r")
 	time.Sleep(50 * time.Millisecond)
 
 	if got := e.status("p").State; got != activity.Inactive {
@@ -953,5 +957,5 @@ func TestEchoSuppression(t *testing.T) {
 	e.waitIndexed("q", "applied")
 
 	writeFile(t, e.path("p", "applied"), "edited by the user")
-	e.waitState("p", activity.Active)
+	e.waitActive("p")
 }

@@ -83,6 +83,8 @@ func applies(r, filter rules.Scope) bool {
 	case rules.TierParent:
 		return r.Tier == rules.TierGlobal ||
 			(r.Tier == rules.TierParent && r.FolderID == filter.FolderID)
+	case rules.TierProject, rules.TierDefault:
+		fallthrough
 	default:
 		return r.Covers(filter.FolderID, filter.Project)
 	}
@@ -250,6 +252,8 @@ func (s *RuleService) scope(ctx context.Context, sc *localv1.RuleScope) (rules.S
 		out.Tier = rules.TierParent
 	case localv1.RuleTier_RULE_TIER_PROJECT:
 		out.Tier = rules.TierProject
+	case localv1.RuleTier_RULE_TIER_UNSPECIFIED:
+		fallthrough
 	default:
 		return rules.Scope{}, connect.NewError(connect.CodeInvalidArgument,
 			errors.New("give a rule tier"))
@@ -285,6 +289,8 @@ func kindFromProto(k localv1.RuleKind) (rules.Kind, error) {
 		return rules.Demote, nil
 	case localv1.RuleKind_RULE_KIND_APPROVE:
 		return rules.Approve, nil
+	case localv1.RuleKind_RULE_KIND_UNSPECIFIED:
+		fallthrough
 	default:
 		return "", connect.NewError(connect.CodeInvalidArgument,
 			fmt.Errorf("unknown rule kind %v", k))
@@ -312,6 +318,8 @@ func tierToProto(t rules.Tier) localv1.RuleTier {
 		return localv1.RuleTier_RULE_TIER_PARENT
 	case rules.TierProject:
 		return localv1.RuleTier_RULE_TIER_PROJECT
+	case rules.TierDefault:
+		fallthrough
 	default:
 		return localv1.RuleTier_RULE_TIER_UNSPECIFIED
 	}

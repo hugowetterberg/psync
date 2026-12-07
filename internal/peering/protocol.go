@@ -132,8 +132,8 @@ func NormalizeAddress(s string) (string, error) {
 }
 
 // normalizeAll keeps the valid, distinct addresses of addrs, at most
-// limit of them.
-func normalizeAll(addrs []string, limit int) []string {
+// maxAddresses of them.
+func normalizeAll(addrs []string) []string {
 	var out []string
 
 	for _, a := range addrs {
@@ -146,7 +146,7 @@ func normalizeAll(addrs []string, limit int) []string {
 			out = append(out, n)
 		}
 
-		if len(out) >= limit {
+		if len(out) >= maxAddresses {
 			break
 		}
 	}

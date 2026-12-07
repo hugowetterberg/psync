@@ -13,15 +13,16 @@ import (
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 )
 
-// historyOf lists a peer's history of a path, newest first.
-func historyOf(t testing.TB, p *peer, project, path string) []*localv1.HistoryEntry {
-	t.Helper()
+// historyOf lists a peer's history of a path in the project proj, newest
+// first.
+func historyOf(tb testing.TB, p *peer, path string) []*localv1.HistoryEntry {
+	tb.Helper()
 
-	res, err := p.Client.Status.ListHistory(t.Context(), &localv1.ListHistoryRequest{
-		FolderId: folderID, Project: project, Path: path,
+	res, err := p.Client.Status.ListHistory(tb.Context(), &localv1.ListHistoryRequest{
+		FolderId: folderID, Project: "proj", Path: path,
 	})
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 
 	return res.GetEntries()
@@ -44,7 +45,7 @@ func TestHistoryNamesTheDeletingPeer(t *testing.T) {
 	converge(t, a, b, c)
 
 	for _, p := range []*peer{a, c} {
-		h := historyOf(t, p, "proj", "doc.txt")
+		h := historyOf(t, p, "doc.txt")
 		if len(h) == 0 {
 			t.Fatalf("%s: no history", p.Name)
 		}
@@ -67,14 +68,14 @@ func TestHistoryNamesTheDeletingPeer(t *testing.T) {
 
 	// c got the file from a, or from b, and so has its creation too. a
 	// made the file itself, and only recorded the deletion.
-	if h := historyOf(t, c, "proj", "doc.txt"); len(h) != 2 ||
+	if h := historyOf(t, c, "doc.txt"); len(h) != 2 ||
 		h[1].GetOp() != localv1.ChangeOp_CHANGE_OP_CREATE || h[1].GetChangedBy() != a.ID() {
 		t.Errorf("c: history = %v, want a create by a, then the delete", h)
 	}
 
 	// The machine that deleted the file made the change itself, so only
 	// what it received is recorded: the file's creation, by a.
-	h := historyOf(t, b, "proj", "doc.txt")
+	h := historyOf(t, b, "doc.txt")
 	if len(h) != 1 || h[0].GetChangedBy() != a.ID() {
 		t.Errorf("b: history = %v, want one entry, by a", h)
 	}
@@ -93,7 +94,7 @@ func TestHistoryModifyAndPaging(t *testing.T) {
 	a.write("proj/one.txt", "one, again")
 	converge(t, a, b)
 
-	h := historyOf(t, b, "proj", "one.txt")
+	h := historyOf(t, b, "one.txt")
 	if len(h) != 2 || h[0].GetOp() != localv1.ChangeOp_CHANGE_OP_MODIFY ||
 		h[1].GetOp() != localv1.ChangeOp_CHANGE_OP_CREATE {
 		t.Fatalf("history of one.txt = %v, want a modify after a create", h)
@@ -175,6 +176,7 @@ func TestStatusCoversEverything(t *testing.T) {
 	a.write("proj/.git/HEAD", "ref: refs/heads/main\n")
 	a.write("proj/.git/refs/heads/main.lock", "")
 	a.write("proj/.git/index.lock", "")
+
 	old := time.Now().Add(-2 * time.Hour)
 	must(t, os.Chtimes(a.path("proj/.git/refs/heads/main.lock"), old, old))
 

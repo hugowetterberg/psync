@@ -38,9 +38,11 @@ func (o Ordering) String() string {
 		return "newer"
 	case Older:
 		return "older"
-	default:
+	case Concurrent:
 		return "concurrent"
 	}
+
+	return fmt.Sprintf("Ordering(%d)", int(o))
 }
 
 // Compare relates v to o.

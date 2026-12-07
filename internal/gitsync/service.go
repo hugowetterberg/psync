@@ -38,7 +38,7 @@ func keyToProto(k RepoKey) *peerv1.RepoRef {
 // granted: the caller passed the peer listener's approval check, an
 // approved peer of a parent folder is trusted with all of it, and the
 // repository is one of the folder's own, found by this machine's scan.
-func (e *Engine) served(ctx context.Context, ref *peerv1.RepoRef) (RepoKey, repo, int64, localRepo, error) {
+func (e *Engine) served(ctx context.Context, ref *peerv1.RepoRef) (repo, int64, localRepo, error) {
 	k := keyFromProto(ref)
 
 	e.mu.Lock()
@@ -46,16 +46,16 @@ func (e *Engine) served(ctx context.Context, ref *peerv1.RepoRef) (RepoKey, repo
 	e.mu.Unlock()
 
 	if !ok {
-		return k, repo{}, 0, state, connect.NewError(connect.CodeNotFound,
+		return repo{}, 0, state, connect.NewError(connect.CodeNotFound,
 			fmt.Errorf("no repository %s", k))
 	}
 
 	r, project, err := e.resolve(ctx, k)
 	if err != nil {
-		return k, repo{}, 0, state, connect.NewError(connect.CodeNotFound, err)
+		return repo{}, 0, state, connect.NewError(connect.CodeNotFound, err)
 	}
 
-	return k, r, project, state, nil
+	return r, project, state, nil
 }
 
 func (e *Engine) caller(ctx context.Context) (string, error) {
@@ -134,7 +134,7 @@ func (e *Engine) WatchRepos(
 
 		err := stream.Send(&res)
 		if err != nil {
-			return err
+			return fmt.Errorf("send repository states: %w", err)
 		}
 
 		select {
@@ -154,7 +154,7 @@ func (e *Engine) GetRefs(ctx context.Context, req *peerv1.GetRefsRequest) (*peer
 		return nil, err
 	}
 
-	_, r, project, state, err := e.served(ctx, req.GetRepo())
+	r, project, state, err := e.served(ctx, req.GetRepo())
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +185,7 @@ func (e *Engine) GetRefs(ctx context.Context, req *peerv1.GetRefsRequest) (*peer
 	res := peerv1.GetRefsResponse{
 		ObjectFormat: format,
 		Stash:        stashLines(snap.stash),
-		IndexSeq:     uint64(seq),
+		IndexSeq:     uint64(seq), //nolint:gosec // sequence numbers start at zero and only grow
 		Digest:       digest(snap),
 	}
 
@@ -238,7 +238,11 @@ func (w *chunkWriter) flush() error {
 	err := w.stream.Send(&peerv1.FetchPackResponse{Data: w.buf})
 	w.buf = w.buf[:0]
 
-	return err
+	if err != nil {
+		return fmt.Errorf("send pack data: %w", err)
+	}
+
+	return nil
 }
 
 // FetchPack implements the peer API: a thin pack with the objects the
@@ -263,7 +267,7 @@ func (e *Engine) FetchPack(
 
 	defer context.AfterFunc(e.ctx, cancel)()
 
-	_, r, _, state, err := e.served(ctx, req.GetRepo())
+	r, _, state, err := e.served(ctx, req.GetRepo())
 	if err != nil {
 		return err
 	}

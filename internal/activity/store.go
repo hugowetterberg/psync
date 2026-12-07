@@ -54,7 +54,12 @@ WHERE p.folder = ? ORDER BY p.id`, folder)
 		out = append(out, sp)
 	}
 
-	return out, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, fmt.Errorf("read project activity: %w", err)
+	}
+
+	return out, nil
 }
 
 // save stores a project's activity. A failure is logged: the state in

@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -66,7 +67,7 @@ func (e *Engine) wakeLinks() {
 func (e *Engine) sharedFolders(ctx context.Context) ([]string, error) {
 	folders, err := e.ix.Folders(ctx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list parent folders: %w", err)
 	}
 
 	ids := make([]string, 0, len(folders))
@@ -184,7 +185,7 @@ func (e *Engine) runLink(l *link, p peering.Peer) {
 func (e *Engine) watch(l *link, client peerv1connect.GitServiceClient) (established bool, _ error) {
 	stream, err := client.WatchRepos(l.ctx, &peerv1.WatchReposRequest{FolderIds: l.folders})
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("watch repositories: %w", err)
 	}
 
 	defer func() { _ = stream.Close() }()
@@ -242,7 +243,12 @@ func (e *Engine) watch(l *link, client peerv1connect.GitServiceClient) (establis
 		l.poke()
 	}
 
-	return established, stream.Err()
+	err = stream.Err()
+	if err != nil {
+		return established, fmt.Errorf("read repository states: %w", err)
+	}
+
+	return established, nil
 }
 
 // syncLoop syncs the peer's repositories whenever the link is poked: the
@@ -345,10 +351,15 @@ type remoteState struct {
 }
 
 func checkRemote(res *peerv1.GetRefsResponse) (*remoteState, error) {
+	seq := res.GetIndexSeq()
+	if seq > math.MaxInt64 {
+		return nil, fmt.Errorf("peer sent an out-of-range sequence number %d", seq)
+	}
+
 	rs := remoteState{
 		refs:   make(map[string]string),
 		format: res.GetObjectFormat(),
-		seq:    int64(res.GetIndexSeq()),
+		seq:    int64(seq),
 		digest: res.GetDigest(),
 	}
 

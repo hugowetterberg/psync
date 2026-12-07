@@ -30,6 +30,20 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
+// Names shared by several commands.
+const (
+	// addCommand and listCommand name the subcommands that add to and
+	// list a command group.
+	addCommand  = "add"
+	listCommand = "list"
+	// idArgs is the usage of a command that takes one ID.
+	idArgs = "<id>"
+	// limitFlag caps how many entries a listing shows.
+	limitFlag = "limit"
+	// projectFlag names a project within --folder.
+	projectFlag = "project"
+)
+
 // Main runs the command line and returns the process exit status.
 func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return MainWithInput(ctx, args, os.Stdin, stdout, stderr)
@@ -115,7 +129,12 @@ func resolveConfig(cmd *cli.Command) (config.Config, error) {
 		SocketPath: cmd.String("socket"),
 	}
 
-	return cfg.Resolve()
+	cfg, err := cfg.Resolve()
+	if err != nil {
+		return config.Config{}, fmt.Errorf("resolve locations: %w", err)
+	}
+
+	return cfg, nil
 }
 
 func daemonCommand() *cli.Command {
@@ -172,7 +191,7 @@ func daemonCommand() *cli.Command {
 func runDaemon(ctx context.Context, cmd *cli.Command) (outErr error) {
 	level, err := logging.ParseLevel(cmd.String("log-level"))
 	if err != nil {
-		return err
+		return fmt.Errorf("parse --log-level: %w", err)
 	}
 
 	logger, closeLog, err := logging.New(logging.Options{
@@ -181,7 +200,7 @@ func runDaemon(ctx context.Context, cmd *cli.Command) (outErr error) {
 		Stderr: cmd.Root().ErrWriter,
 	})
 	if err != nil {
-		return err
+		return fmt.Errorf("set up logging: %w", err)
 	}
 
 	defer func() { _ = closeLog() }()
@@ -213,7 +232,7 @@ func runDaemon(ctx context.Context, cmd *cli.Command) (outErr error) {
 		Git: gitsync.Options{Git: cmd.String("git")},
 	})
 	if err != nil {
-		return err
+		return fmt.Errorf("open daemon: %w", err)
 	}
 
 	err = systemd.Notify("READY=1")
@@ -225,7 +244,11 @@ func runDaemon(ctx context.Context, cmd *cli.Command) (outErr error) {
 
 	_ = systemd.Notify("STOPPING=1")
 
-	return err
+	if err != nil {
+		return fmt.Errorf("serve: %w", err)
+	}
+
+	return nil
 }
 
 func infoCommand() *cli.Command {
@@ -246,7 +269,8 @@ func infoCommand() *cli.Command {
 			w := cmd.Root().Writer
 
 			_, err = fmt.Fprintf(w,
-				"version:        %s\npid:            %d\nstate dir:      %s\nconfig dir:     %s\nschema version: %s\nstarted:        %s\n"+
+				"version:        %s\npid:            %d\nstate dir:      %s\nconfig dir:     %s\n"+
+					"schema version: %s\nstarted:        %s\n"+
 					"name:           %s\nfingerprint:    %s\npeer address:   %s\nprotocol:       %s\n",
 				info.GetVersion(), info.GetPid(), info.GetStateDir(),
 				info.GetConfigDir(), info.GetSchemaVersion(),

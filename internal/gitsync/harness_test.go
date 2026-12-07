@@ -39,8 +39,8 @@ type peer struct {
 // gitEnv isolates the test's git commands, and the daemons', from the
 // configuration of whoever runs the tests: no global or system config, so
 // no commit signing, hooks or templates of theirs.
-func gitEnv(t testing.TB) {
-	t.Helper()
+func gitEnv(tb testing.TB) {
+	tb.Helper()
 
 	for k, v := range map[string]string{
 		"GIT_CONFIG_GLOBAL":   "/dev/null",
@@ -50,30 +50,30 @@ func gitEnv(t testing.TB) {
 		"GIT_COMMITTER_NAME":  "Test",
 		"GIT_COMMITTER_EMAIL": "test@example.com",
 	} {
-		t.Setenv(k, v)
+		tb.Setenv(k, v)
 	}
 }
 
-func startPeer(t testing.TB, name string, opts gitsync.Options) *peer {
-	t.Helper()
+func startPeer(tb testing.TB, name string, opts gitsync.Options) *peer {
+	tb.Helper()
 
-	return startPeerWith(t, name, opts, peering.Options{})
+	return startPeerWith(tb, name, opts, peering.Options{})
 }
 
-func startPeerWith(t testing.TB, name string, opts gitsync.Options, peerOpts peering.Options) *peer {
-	t.Helper()
+func startPeerWith(tb testing.TB, name string, opts gitsync.Options, peerOpts peering.Options) *peer {
+	tb.Helper()
 
-	gitEnv(t)
+	gitEnv(tb)
 
-	root := filepath.Join(t.TempDir(), "tree-"+name)
+	root := filepath.Join(tb.TempDir(), "tree-"+name)
 
 	err := os.MkdirAll(root, 0o755)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 
-	p := peer{t: t, name: name, root: root, git: opts, peering: peerOpts}
-	p.start(daemontest.NewConfig(t))
+	p := peer{t: tb, name: name, root: root, git: opts, peering: peerOpts}
+	p.start(daemontest.NewConfig(tb))
 
 	return &p
 }
@@ -218,6 +218,7 @@ func (p *peer) commit(file, content, msg string, at int) string {
 
 	cmd := exec.Command("git", "commit", "-q", "-m", msg)
 	cmd.Dir = p.path("")
+
 	cmd.Env = append(os.Environ(), "GIT_COMMITTER_DATE="+date, "GIT_AUTHOR_DATE="+date)
 
 	out, err := cmd.CombinedOutput()
@@ -279,12 +280,12 @@ func (p *peer) scan() {
 	p.Daemon.Git().Notify()
 }
 
-func pairAll(t testing.TB, peers ...*peer) {
-	t.Helper()
+func pairAll(tb testing.TB, peers ...*peer) {
+	tb.Helper()
 
 	for i, a := range peers {
 		for _, b := range peers[i+1:] {
-			daemontest.Pair(t, a.Instance, b.Instance)
+			daemontest.Pair(tb, a.Instance, b.Instance)
 		}
 	}
 
@@ -301,8 +302,8 @@ func wake(peers ...*peer) {
 }
 
 // eventually scans every peer until cond holds.
-func eventually(t testing.TB, what string, peers []*peer, cond func() bool) {
-	t.Helper()
+func eventually(tb testing.TB, what string, peers []*peer, cond func() bool) {
+	tb.Helper()
 
 	deadline := time.Now().Add(30 * time.Second)
 
@@ -318,7 +319,7 @@ func eventually(t testing.TB, what string, peers []*peer, cond func() bool) {
 		}
 
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s\n%s", what, describe(peers...))
+			tb.Fatalf("timed out waiting for %s\n%s", what, describe(peers...))
 		}
 
 		time.Sleep(40 * time.Millisecond)
@@ -328,12 +329,12 @@ func eventually(t testing.TB, what string, peers []*peer, cond func() bool) {
 // sameRepo waits until the peers hold the same refs and stashes, with a
 // working tree and an index that match HEAD, and checks that every
 // repository is intact.
-func sameRepo(t testing.TB, peers ...*peer) {
-	t.Helper()
+func sameRepo(tb testing.TB, peers ...*peer) {
+	tb.Helper()
 
 	first := peers[0]
 
-	eventually(t, "equal repositories", peers, func() bool {
+	eventually(tb, "equal repositories", peers, func() bool {
 		for _, p := range peers[1:] {
 			if p.refs() != first.refs() || p.stashes() != first.stashes() {
 				return false

@@ -90,13 +90,16 @@ type Server struct {
 	mcp    *mcp.Server
 }
 
-const instructions = `psync keeps the projects in its parent folders in sync between machines.
-
-When you have finished changing files in a project, call sync_status with your working directory as path. It scans the project for your changes and reports, for every peer, whether that peer has them in place; pass wait_seconds to wait until every online peer has caught up. Offline peers are reported as unknown.
-
-If you changed files inside a demoted directory (one psync polls rather than watches, such as vendor or a directory of generated data), call sync_directory for it. Use activate_project before working in a project psync has let rest.
-
-Conflicts, ignore and demotion rules, the trash and large-file approvals can be listed and changed here. Rule changes and approvals are recorded in a history the user can undo.`
+const instructions = "psync keeps the projects in its parent folders in sync between machines.\n\n" +
+	"When you have finished changing files in a project, call sync_status with your working " +
+	"directory as path. It scans the project for your changes and reports, for every peer, whether " +
+	"that peer has them in place; pass wait_seconds to wait until every online peer has caught up. " +
+	"Offline peers are reported as unknown.\n\n" +
+	"If you changed files inside a demoted directory (one psync polls rather than watches, such as " +
+	"vendor or a directory of generated data), call sync_directory for it. Use activate_project " +
+	"before working in a project psync has let rest.\n\n" +
+	"Conflicts, ignore and demotion rules, the trash and large-file approvals can be listed and " +
+	"changed here. Rule changes and approvals are recorded in a history the user can undo."
 
 // New creates a server and registers its tools.
 func New(opts Options) *Server {

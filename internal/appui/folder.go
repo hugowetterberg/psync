@@ -44,6 +44,7 @@ func newFolderPage(u *UI) *folderPage {
 
 	history := u.iconButton("history", "History", func() {
 		folderID := f.folderID
+
 		u.showHistory([]historyScope{
 			{label: "This folder", match: func(c *localv1.RuleChange) bool {
 				return changeIn(c, localv1.RuleTier_RULE_TIER_PARENT, folderID, "")

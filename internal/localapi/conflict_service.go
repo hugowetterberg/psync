@@ -62,6 +62,8 @@ func (s *ConflictService) ResolveConflict(
 		how = filesync.RestoreLoser
 	case localv1.ConflictResolution_CONFLICT_RESOLUTION_KEEP_BOTH:
 		how = filesync.KeepBoth
+	case localv1.ConflictResolution_CONFLICT_RESOLUTION_UNSPECIFIED:
+		fallthrough
 	default:
 		return nil, connect.NewError(connect.CodeInvalidArgument,
 			errors.New("choose a resolution"))

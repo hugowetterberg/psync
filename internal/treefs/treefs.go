@@ -65,7 +65,12 @@ func retry(fn func() (int, error)) (int, error) {
 
 // Close closes the directory.
 func (d *Dir) Close() error {
-	return d.f.Close()
+	err := d.f.Close()
+	if err != nil {
+		return fmt.Errorf("close directory %s: %w", d.f.Name(), err)
+	}
+
+	return nil
 }
 
 // Name is the path the directory was opened with, for messages.

@@ -213,6 +213,7 @@ func (m *Monitor) Run(ctx context.Context, changed func(Tray)) {
 			// The daemon is down, stopping, or went away: ask it once,
 			// which says which, and try the stream again in a while.
 			report(m.Poll(ctx))
+
 			if ctx.Err() != nil {
 				return
 			}

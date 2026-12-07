@@ -73,14 +73,15 @@ func backups(t *testing.T, dir string) []string {
 	return names
 }
 
-func tableExists(t *testing.T, conn *sql.DB, name string) bool {
+// hasTableB reports whether the database holds table b, the one the second
+// migration creates.
+func hasTableB(t *testing.T, conn *sql.DB) bool {
 	t.Helper()
 
 	var n int
 
 	err := conn.QueryRowContext(t.Context(),
-		`SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name=?`,
-		name).Scan(&n)
+		`SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='b'`).Scan(&n)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +170,7 @@ func TestUpgradeBacksUpFirst(t *testing.T) {
 		t.Fatal("expected a backup before migrating")
 	}
 
-	if !tableExists(t, conn, "b") {
+	if !hasTableB(t, conn) {
 		t.Fatal("table b missing after migration")
 	}
 
@@ -188,7 +189,7 @@ func TestUpgradeBacksUpFirst(t *testing.T) {
 		t.Fatalf("backup row = %d, %v", x, err)
 	}
 
-	if tableExists(t, bk, "b") {
+	if hasTableB(t, bk) {
 		t.Fatal("backup should predate the migration")
 	}
 
@@ -263,7 +264,7 @@ func TestOutOfOrderMigrationApplied(t *testing.T) {
 		t.Fatalf("schema version = %q", res.SchemaVersion)
 	}
 
-	if !tableExists(t, conn, "b") {
+	if !hasTableB(t, conn) {
 		t.Fatal("table b missing")
 	}
 }
@@ -296,7 +297,7 @@ SELECT * FROM no_such_table;`,
 		t.Fatalf("schema version = %q", res.SchemaVersion)
 	}
 
-	if tableExists(t, conn, "b") {
+	if hasTableB(t, conn) {
 		t.Fatal("failed migration left table b behind")
 	}
 }

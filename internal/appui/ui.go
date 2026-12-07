@@ -597,6 +597,7 @@ func (u *UI) dialogConfirm(ctx context.Context, c app.Confirmation) bool {
 
 	u.do(func() {
 		d := dialog.NewConfirm(c.Title, c.Message, func(ok bool) { answer <- ok }, u.Window)
+
 		action := c.Action
 		if action == "" {
 			action = "Approve"

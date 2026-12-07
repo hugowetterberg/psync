@@ -52,6 +52,7 @@ func (m *Manager) enqueue(p *project, dir string, delay time.Duration) {
 
 func (m *Manager) markReady(p *project, ps *pendingScan) {
 	ps.queued = true
+
 	m.ready = append(m.ready, p)
 
 	select {

@@ -17,7 +17,7 @@ import (
 // another machine has is offered for joining, and the daemon's refusals
 // come back as errors the app can show.
 func TestFolders(t *testing.T) {
-	targets(t, func(t *testing.T, d *desk, m machine) {
+	targets(t, func(t *testing.T, d *desk, m machine) { //nolint:thelper // A subtest body that targets runs in t.Run.
 		ctx := t.Context()
 
 		folders, err := m.session.Folders(ctx)
@@ -129,7 +129,7 @@ func nameOf(t app.Target, p *peer) string {
 // their conflicts are counted, and opting out asks first and moves the
 // local copy to the trash.
 func TestProjects(t *testing.T) {
-	targets(t, func(t *testing.T, _ *desk, m machine) {
+	targets(t, func(t *testing.T, _ *desk, m machine) { //nolint:thelper // A subtest body that targets runs in t.Run.
 		ctx := t.Context()
 
 		makeConflict(t, m.peer, m.other)

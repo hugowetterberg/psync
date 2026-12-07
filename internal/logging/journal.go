@@ -92,7 +92,12 @@ func NewJournalHandler(opts JournalOptions) (*JournalHandler, error) {
 // Close releases the socket. Handlers derived with WithAttrs or WithGroup
 // share it.
 func (h *JournalHandler) Close() error {
-	return h.shared.conn.Close()
+	err := h.shared.conn.Close()
+	if err != nil {
+		return fmt.Errorf("close journal socket: %w", err)
+	}
+
+	return nil
 }
 
 // Enabled implements slog.Handler.
@@ -228,13 +233,14 @@ func appendAttr(b []byte, prefix string, a slog.Attr) []byte {
 		return b
 	}
 
-	var v string
+	v := a.Value.String()
 
 	switch a.Value.Kind() {
 	case slog.KindTime:
 		v = a.Value.Time().Format(time.RFC3339Nano)
-	default:
-		v = a.Value.String()
+	case slog.KindAny, slog.KindBool, slog.KindDuration, slog.KindFloat64, slog.KindInt64,
+		slog.KindString, slog.KindUint64, slog.KindGroup, slog.KindLogValuer:
+		// String renders these as they should be logged.
 	}
 
 	return appendField(b, prefix+fieldName(a.Key), v)

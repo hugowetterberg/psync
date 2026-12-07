@@ -290,7 +290,9 @@ func (r *rulesPanel) setInherited(all []*localv1.Rule, names map[string]string, 
 // foldRow is an inherited scope: a chevron, its title, the first few
 // patterns and a link to where they are edited; unfolded, its rules
 // below.
-func (r *rulesPanel) foldRow(title string, patterns []string, edit fyne.CanvasObject, lines []fyne.CanvasObject) fyne.CanvasObject {
+func (r *rulesPanel) foldRow(
+	title string, patterns []string, edit fyne.CanvasObject, lines []fyne.CanvasObject,
+) fyne.CanvasObject {
 	open := r.open[title]
 
 	toggle := func() {
@@ -299,12 +301,13 @@ func (r *rulesPanel) foldRow(title string, patterns []string, edit fyne.CanvasOb
 		r.u.main.Refresh()
 	}
 
-	chevron := "chevron-right"
+	chevron := iconChevronRight
 	if open {
-		chevron = "chevron-down"
+		chevron = iconChevronDown
 	}
 
 	preview := patterns[:min(len(patterns), 4)]
+
 	more := ""
 	if len(patterns) > len(preview) {
 		more = fmt.Sprintf("  +%d", len(patterns)-len(preview))
@@ -326,6 +329,7 @@ func (r *rulesPanel) foldRow(title string, patterns []string, edit fyne.CanvasOb
 	)
 
 	out := []fyne.CanvasObject{pad(4, 4, 8, 8, head)}
+
 	if open {
 		for _, l := range lines {
 			out = append(out, pad(0, 0, 38, 8, l))

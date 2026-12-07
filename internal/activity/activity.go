@@ -206,7 +206,7 @@ func (o *Options) fill() {
 				return 0
 			}
 
-			return rand.N(d)
+			return rand.N(d) //nolint:gosec // Scan jitter only spreads load; it needs no secure randomness.
 		}
 	}
 
@@ -380,7 +380,7 @@ func New(
 
 		w, err = watch.New()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("create watcher: %w", err)
 		}
 	}
 
@@ -510,6 +510,8 @@ func (m *Manager) Evaluate(ctx context.Context) {
 			if now.Sub(p.since) >= m.opts.DormantAfter {
 				m.rest(ctx, p, Dormant)
 			}
+		case Dormant:
+			// A dormant project stays dormant until activity wakes it.
 		}
 	}
 
@@ -575,7 +577,7 @@ func (m *Manager) interval(p *project, now time.Time) time.Duration {
 func (m *Manager) SyncFolders(ctx context.Context) error {
 	folders, err := m.ix.Folders(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("list folders: %w", err)
 	}
 
 	m.mu.Lock()
@@ -616,7 +618,7 @@ func (m *Manager) setupFolder(ctx context.Context, f index.Folder) error {
 	for _, name := range projectDirs(f.Path) {
 		_, err := m.ix.Project(ctx, f.ID, name)
 		if err != nil {
-			return err
+			return fmt.Errorf("register project %q: %w", name, err)
 		}
 	}
 
@@ -768,7 +770,7 @@ func (m *Manager) projectFor(ctx context.Context, fo *folder, name string) (*pro
 
 	row, err := m.ix.Project(ctx, fo.f.ID, name)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("register project %q: %w", name, err)
 	}
 
 	now := m.opts.Now()

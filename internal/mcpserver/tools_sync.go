@@ -28,21 +28,21 @@ const (
 type syncStatusIn struct {
 	Target
 
-	Scan        *bool   `json:"scan,omitempty" jsonschema:"scan the project for local changes before checking (default true)"`
-	WaitSeconds float64 `json:"wait_seconds,omitempty" jsonschema:"wait up to this many seconds for every online peer to have the local versions in place; 0 reports at once"`
+	Scan        *bool   `json:"scan,omitempty" jsonschema:"scan the project for local changes before checking (default true)"`                                                 //nolint:lll // a struct tag cannot be split across lines
+	WaitSeconds float64 `json:"wait_seconds,omitempty" jsonschema:"wait up to this many seconds for every online peer to have the local versions in place; 0 reports at once"` //nolint:lll // a struct tag cannot be split across lines
 }
 
 type syncDirectoryIn struct {
 	Target
 
-	WaitSeconds float64 `json:"wait_seconds,omitempty" jsonschema:"wait up to this many seconds for every online peer to have the local versions in place; 0 reports at once"`
+	WaitSeconds float64 `json:"wait_seconds,omitempty" jsonschema:"wait up to this many seconds for every online peer to have the local versions in place; 0 reports at once"` //nolint:lll // a struct tag cannot be split across lines
 }
 
 // PeerState is how far a peer is with a project.
 type PeerState struct {
 	ID    string `json:"id"`
 	Name  string `json:"name,omitempty"`
-	State string `json:"state" jsonschema:"in-sync; syncing; first-scan (the first scan of the parent folder is still running, on this machine or the peer, and nothing syncs until it is done); unknown (the peer is offline, so its state cannot be known); or not-sharing (online, but it does not take part in the project)"`
+	State string `json:"state" jsonschema:"in-sync; syncing; first-scan (the first scan of the parent folder is still running, on this machine or the peer, and nothing syncs until it is done); unknown (the peer is offline, so its state cannot be known); or not-sharing (online, but it does not take part in the project)"` //nolint:lll // a struct tag cannot be split across lines
 	// Applied is the peer's watermark in this machine's index of the
 	// project, and Target where the index is.
 	Applied int64 `json:"applied"`

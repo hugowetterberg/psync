@@ -41,26 +41,26 @@ type peer struct {
 }
 
 // startPeer starts a daemon with an empty parent folder.
-func startPeer(t testing.TB, name string, opts filesync.Options) *peer {
-	t.Helper()
+func startPeer(tb testing.TB, name string, opts filesync.Options) *peer {
+	tb.Helper()
 
-	return startPeerAt(t, name, filepath.Join(t.TempDir(), "tree-"+name), opts)
+	return startPeerAt(tb, name, filepath.Join(tb.TempDir(), "tree-"+name), opts)
 }
 
 // startPeerAt starts a daemon whose parent folder is root, which may hold
 // a tree already.
 func startPeerAt(
-	t testing.TB, name, root string, opts filesync.Options, scanOpts ...scanner.Option,
+	tb testing.TB, name, root string, opts filesync.Options, scanOpts ...scanner.Option,
 ) *peer {
-	t.Helper()
+	tb.Helper()
 
 	err := os.MkdirAll(root, 0o755)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 
-	p := peer{t: t, name: name, root: root, sync: opts, scanOpts: scanOpts}
-	p.start(daemontest.NewConfig(t))
+	p := peer{t: tb, name: name, root: root, sync: opts, scanOpts: scanOpts}
+	p.start(daemontest.NewConfig(tb))
 
 	return &p
 }
@@ -257,12 +257,12 @@ func (p *peer) tree() map[string]string {
 }
 
 // pairAll pairs every peer with every other.
-func pairAll(t testing.TB, peers ...*peer) {
-	t.Helper()
+func pairAll(tb testing.TB, peers ...*peer) {
+	tb.Helper()
 
 	for i, a := range peers {
 		for _, b := range peers[i+1:] {
-			daemontest.Pair(t, a.Instance, b.Instance)
+			daemontest.Pair(tb, a.Instance, b.Instance)
 		}
 	}
 
@@ -278,14 +278,14 @@ func connect(peers ...*peer) {
 	}
 }
 
-func eventually(t testing.TB, what string, cond func() bool) {
-	t.Helper()
+func eventually(tb testing.TB, what string, cond func() bool) {
+	tb.Helper()
 
 	deadline := time.Now().Add(30 * time.Second)
 
 	for !cond() {
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
+			tb.Fatalf("timed out waiting for %s", what)
 		}
 
 		time.Sleep(20 * time.Millisecond)
@@ -323,16 +323,16 @@ func (p *peer) settled(ctx context.Context) bool {
 
 // converge scans every peer and waits until all of them hold the same
 // tree and have nothing left to send. It returns that tree.
-func converge(t testing.TB, peers ...*peer) map[string]string {
-	t.Helper()
+func converge(tb testing.TB, peers ...*peer) map[string]string {
+	tb.Helper()
 
-	return convergeExcept(t, nil, peers...)
+	return convergeExcept(tb, nil, peers...)
 }
 
 // convergeExcept is converge, with the paths skip reports left out of
 // the comparison.
-func convergeExcept(t testing.TB, skip func(rel string) bool, peers ...*peer) map[string]string {
-	t.Helper()
+func convergeExcept(tb testing.TB, skip func(rel string) bool, peers ...*peer) map[string]string {
+	tb.Helper()
 
 	tree := func(p *peer) map[string]string {
 		out := p.tree()
@@ -369,7 +369,7 @@ func convergeExcept(t testing.TB, skip func(rel string) bool, peers ...*peer) ma
 			settled := true
 
 			for _, p := range peers {
-				settled = settled && p.settled(t.Context())
+				settled = settled && p.settled(tb.Context())
 			}
 
 			if settled {
@@ -380,7 +380,7 @@ func convergeExcept(t testing.TB, skip func(rel string) bool, peers ...*peer) ma
 		}
 
 		if time.Now().After(deadline) {
-			t.Fatalf("peers did not converge: %s", last)
+			tb.Fatalf("peers did not converge: %s", last)
 		}
 
 		time.Sleep(30 * time.Millisecond)

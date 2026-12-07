@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 )
 
 // Version is a version vector: for every peer that has changed an entry,
@@ -36,6 +37,8 @@ func (o Ordering) String() string {
 		return "newer"
 	case Older:
 		return "older"
+	case Concurrent:
+		return "concurrent"
 	default:
 		return "concurrent"
 	}
@@ -121,4 +124,26 @@ func DecodeVersion(s string) (Version, error) {
 	}
 
 	return v, nil
+}
+
+// counter turns an index sequence number into a version counter or a
+// sequence number on the wire. Sequence numbers start at 1, so a negative
+// one is a bug; it becomes 0 rather than wrapping to a huge counter.
+func counter(seq int64) uint64 {
+	if seq < 0 {
+		return 0
+	}
+
+	return uint64(seq)
+}
+
+// localSeq turns a sequence number from the wire into an index one. One
+// beyond what an int64 holds is clamped to the largest rather than
+// wrapping negative, so that range checks on it still hold.
+func localSeq(seq uint64) int64 {
+	if seq > math.MaxInt64 {
+		return math.MaxInt64
+	}
+
+	return int64(seq)
 }

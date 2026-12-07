@@ -10,26 +10,40 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
+// Names of icons used in more than one place.
+const (
+	iconChevronRight = "chevron-right"
+	iconChevronDown  = "chevron-down"
+	iconSync         = "sync"
+)
+
 // Line icons, drawn with a stroke as in the design rather than Fyne's
 // filled Material icons. Fyne recolours an SVG's fill only, so these are
 // rendered in the colour asked for, and drawn again when the theme
 // changes (see iconView and UI.retheme).
 var iconPaths = map[string]string{
-	"home":          `<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>`,
-	"settings":      `<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>`,
-	"chevron-right": `<path d="M9 6l6 6-6 6"/>`,
-	"chevron-down":  `<path d="M6 9l6 6 6-6"/>`,
-	"chevron-up":    `<path d="M6 15l6-6 6 6"/>`,
-	"history":       `<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>`,
-	"more":          `<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>`,
-	"plus":          `<path d="M12 5v14M5 12h14"/>`,
-	"monitor":       `<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>`,
-	"copy":          `<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>`,
-	"check":         `<path d="M5 12l5 5 9-10"/>`,
-	"arrow-down":    `<path d="M12 5v14M6 13l6 6 6-6"/>`,
-	"arrow-up":      `<path d="M12 19V5M6 11l6-6 6 6"/>`,
-	"alert":         `<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.01"/>`,
-	"sync":          `<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 21v-5h-5"/>`,
+	"home": `<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>`,
+	"settings": `<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 ` +
+		`2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 ` +
+		`0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 ` +
+		`0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 ` +
+		`1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 ` +
+		`1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 ` +
+		`0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>`,
+	iconChevronRight: `<path d="M9 6l6 6-6 6"/>`,
+	iconChevronDown:  `<path d="M6 9l6 6 6-6"/>`,
+	"chevron-up":     `<path d="M6 15l6-6 6 6"/>`,
+	"history":        `<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>`,
+	"more":           `<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>`,
+	"plus":           `<path d="M12 5v14M5 12h14"/>`,
+	"monitor":        `<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>`,
+	"copy":           `<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>`,
+	"check":          `<path d="M5 12l5 5 9-10"/>`,
+	"arrow-down":     `<path d="M12 5v14M6 13l6 6 6-6"/>`,
+	"arrow-up":       `<path d="M12 19V5M6 11l6-6 6 6"/>`,
+	"alert":          `<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.01"/>`,
+	iconSync: `<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3v5h5"/>` +
+		`<path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 21v-5h-5"/>`,
 }
 
 // lineIcon is an icon in a colour, at a stroke width.

@@ -322,7 +322,7 @@ func (e *Engine) followAt(ctx context.Context, peer, addr string) (bool, error) 
 
 	st, err := client.Follow(ctx, &peerv1.FollowRequest{
 		IndexId:  cur.indexID,
-		AfterSeq: uint64(cur.seq),
+		AfterSeq: wireSeq(cur.seq),
 	})
 	if err != nil {
 		return false, err //nolint:wrapcheck // a connect error, as is
@@ -366,7 +366,7 @@ func (e *Engine) receive(
 			"applied", res.Applied, "merged", res.Merged, "skipped", res.Skipped)
 	}
 
-	upTo := int64(min(msg.GetUpToSeq(), math.MaxInt64)) //nolint:gosec // bounded
+	upTo := int64(min(msg.GetUpToSeq(), math.MaxInt64))
 
 	err := e.setCursor(ctx, peer, msg.GetIndexId(), upTo)
 	if err != nil {
@@ -436,7 +436,7 @@ func (e *Engine) Follow(
 
 	defer done()
 
-	after := int64(min(req.GetAfterSeq(), math.MaxInt64)) //nolint:gosec // bounded
+	after := int64(min(req.GetAfterSeq(), math.MaxInt64))
 	if req.GetIndexId() != e.indexID {
 		after = 0
 	}
@@ -460,7 +460,7 @@ func (e *Engine) Follow(
 		if first || len(rows) > 0 {
 			msg := peerv1.FollowResponse{
 				IndexId: e.indexID,
-				UpToSeq: uint64(upTo),
+				UpToSeq: wireSeq(upTo),
 			}
 
 			for _, r := range rows {
@@ -538,7 +538,7 @@ func (e *Engine) Ack(ctx context.Context, req *peerv1.AckRequest) (*peerv1.AckRe
 		return &peerv1.AckResponse{}, nil
 	}
 
-	seq := int64(min(req.GetSeq(), math.MaxInt64)) //nolint:gosec // bounded
+	seq := int64(min(req.GetSeq(), math.MaxInt64))
 
 	_, err := e.db.ExecContext(ctx, `
 INSERT INTO rule_peer(peer, ack_index_id, ack_seq) VALUES (?, ?, ?)
@@ -659,4 +659,14 @@ func rowFromProto(p *peerv1.RuleRow) rules.Row {
 		ModifiedNS: p.GetModifiedNs(),
 		ModifiedBy: p.GetModifiedBy(),
 	}
+}
+
+// wireSeq converts a stored sequence number to its wire form. Sequence
+// numbers are never negative; one that were would read as the start.
+func wireSeq(seq int64) uint64 {
+	if seq < 0 {
+		return 0
+	}
+
+	return uint64(seq)
 }

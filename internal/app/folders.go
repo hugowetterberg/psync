@@ -232,6 +232,14 @@ func (s *Session) OptInProject(ctx context.Context, folderID, project string) er
 	return nil
 }
 
+// Words psync status uses for project and peer states, named once because
+// more than one state shares them.
+const (
+	stateOptedOut = "opted out"
+	stateOffline  = "offline"
+	stateSyncing  = "syncing"
+)
+
 // ProjectStateName names a project's activity state as psync status
 // does.
 func ProjectStateName(s localv1.ProjectState) string {
@@ -243,7 +251,7 @@ func ProjectStateName(s localv1.ProjectState) string {
 	case localv1.ProjectState_PROJECT_STATE_DORMANT:
 		return "dormant"
 	case localv1.ProjectState_PROJECT_STATE_OPTED_OUT:
-		return "opted out"
+		return stateOptedOut
 	case localv1.ProjectState_PROJECT_STATE_UNKNOWN, localv1.ProjectState_PROJECT_STATE_UNSPECIFIED:
 	}
 
@@ -300,13 +308,13 @@ func (p Project) PeerStates() []string {
 func PeerSyncState(pp *localv1.ProjectPeer) string {
 	switch pp.GetState() {
 	case localv1.ProjectPeerState_PROJECT_PEER_STATE_OFFLINE:
-		return "offline"
+		return stateOffline
 	case localv1.ProjectPeerState_PROJECT_PEER_STATE_NOT_SHARING:
-		return "opted out"
+		return stateOptedOut
 	case localv1.ProjectPeerState_PROJECT_PEER_STATE_FIRST_SCAN:
 		return "first scan"
 	case localv1.ProjectPeerState_PROJECT_PEER_STATE_SYNCING:
-		return "syncing"
+		return stateSyncing
 	case localv1.ProjectPeerState_PROJECT_PEER_STATE_IN_SYNC:
 		return "in sync"
 	case localv1.ProjectPeerState_PROJECT_PEER_STATE_UNSPECIFIED:
@@ -314,13 +322,13 @@ func PeerSyncState(pp *localv1.ProjectPeer) string {
 
 	switch {
 	case !pp.GetConnected():
-		return "offline"
+		return stateOffline
 	case !pp.GetShares():
-		return "opted out"
+		return stateOptedOut
 	case pp.GetInSync():
 		return "in sync"
 	default:
-		return "syncing"
+		return stateSyncing
 	}
 }
 

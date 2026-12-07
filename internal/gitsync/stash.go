@@ -189,15 +189,30 @@ func lockFile(path string) (*fileLock, error) {
 	return &fileLock{path: path, f: f}, nil
 }
 
+// write writes content to the lock file and closes it.
+func (l *fileLock) write(content string) error {
+	_, err := l.f.WriteString(content)
+	if err != nil {
+		return errors.Join(fmt.Errorf("write: %w", err), l.f.Close())
+	}
+
+	err = l.f.Sync()
+	if err != nil {
+		return errors.Join(fmt.Errorf("sync: %w", err), l.f.Close())
+	}
+
+	err = l.f.Close()
+	if err != nil {
+		return fmt.Errorf("close: %w", err)
+	}
+
+	return nil
+}
+
 // commit writes content to the locked file by renaming the lock file
 // over it, as git does.
 func (l *fileLock) commit(content string) error {
-	_, err := l.f.WriteString(content)
-	if err == nil {
-		err = l.f.Sync()
-	}
-
-	err = errors.Join(err, l.f.Close())
+	err := l.write(content)
 	if err != nil {
 		_ = os.Remove(l.path + ".lock")
 
@@ -259,17 +274,23 @@ func (r repo) writeStash(expected, entries []stashEntry) error {
 
 	tmp := logPath + ".psync-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 
+	//nolint:gosec // git writes its reflogs 0644 too; the file is left as git would leave it.
 	err = os.WriteFile(tmp, []byte(strings.Join(stashLines(entries), "\n")+"\n"), 0o644)
-	if err == nil {
-		err = os.Rename(tmp, logPath)
-	}
-
 	if err != nil {
 		_ = os.Remove(tmp)
 
 		lock.release()
 
 		return fmt.Errorf("write stash reflog: %w", err)
+	}
+
+	err = os.Rename(tmp, logPath)
+	if err != nil {
+		_ = os.Remove(tmp)
+
+		lock.release()
+
+		return fmt.Errorf("replace stash reflog: %w", err)
 	}
 
 	return lock.commit(entries[len(entries)-1].oid + "\n")
@@ -291,12 +312,13 @@ func (r repo) currentStash() ([]stashEntry, error) {
 // that does not exist.
 func (r repo) rawRef(name string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(r.gitDir, filepath.FromSlash(name)))
-	if err == nil {
-		return strings.TrimSpace(string(data)), nil
-	}
-
-	if !errors.Is(err, fs.ErrNotExist) {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// Not a loose ref; look in packed-refs.
+	case err != nil:
 		return "", fmt.Errorf("read %s: %w", name, err)
+	default:
+		return strings.TrimSpace(string(data)), nil
 	}
 
 	packed, err := os.ReadFile(filepath.Join(r.gitDir, "packed-refs"))

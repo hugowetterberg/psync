@@ -28,15 +28,15 @@ type treeFile struct {
 }
 
 // buildTree writes files below root, with their mtimes.
-func buildTree(t testing.TB, root string, files map[string]treeFile) {
-	t.Helper()
+func buildTree(tb testing.TB, root string, files map[string]treeFile) {
+	tb.Helper()
 
 	for rel, f := range files {
 		p := filepath.Join(root, filepath.FromSlash(rel))
 
 		err := os.MkdirAll(filepath.Dir(p), 0o755)
 		if err != nil {
-			t.Fatal(err)
+			tb.Fatal(err)
 		}
 
 		mode := os.FileMode(0o644)
@@ -46,22 +46,22 @@ func buildTree(t testing.TB, root string, files map[string]treeFile) {
 
 		err = os.WriteFile(p, []byte(f.content), mode)
 		if err != nil {
-			t.Fatal(err)
+			tb.Fatal(err)
 		}
 
 		at := firstSyncBase.Add(f.mtime)
 
 		err = os.Chtimes(p, at, at)
 		if err != nil {
-			t.Fatal(err)
+			tb.Fatal(err)
 		}
 	}
 }
 
 // commonTree is what both machines have: many small files, an executable,
 // a file large enough to be chunked, an empty directory and a symlink.
-func commonTree(t testing.TB, root string) {
-	t.Helper()
+func commonTree(tb testing.TB, root string) {
+	tb.Helper()
 
 	files := make(map[string]treeFile)
 
@@ -74,7 +74,7 @@ func commonTree(t testing.TB, root string) {
 	files["p1/run.sh"] = treeFile{content: "#!/bin/sh\necho hi\n", exec: true}
 
 	large := make([]byte, 300<<10)
-	rnd := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // test data
+	rnd := rand.New(rand.NewPCG(1, 2))
 
 	for i := range large {
 		large[i] = byte(rnd.Uint32())
@@ -82,16 +82,16 @@ func commonTree(t testing.TB, root string) {
 
 	files["p2/data/large.bin"] = treeFile{content: string(large)}
 
-	buildTree(t, root, files)
+	buildTree(tb, root, files)
 
 	err := os.MkdirAll(filepath.Join(root, "p1", "empty"), 0o755)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 
 	err = os.Symlink("src/pkg0", filepath.Join(root, "p1", "link"))
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 }
 

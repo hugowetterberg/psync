@@ -62,9 +62,9 @@ type listRulesIn struct {
 }
 
 type addRuleIn struct {
-	Kind    string `json:"kind" jsonschema:"ignore (not synced), demote (polled instead of watched) or approve (a large file allowed to sync; project tier only)"`
-	Tier    string `json:"tier" jsonschema:"global (every parent folder), parent (one parent folder) or project (one project)"`
-	Pattern string `json:"pattern" jsonschema:"a gitignore-syntax pattern, relative to the project root; a leading ! re-includes"`
+	Kind    string `json:"kind" jsonschema:"ignore (not synced), demote (polled instead of watched) or approve (a large file allowed to sync; project tier only)"` //nolint:lll // a struct tag cannot be split across lines
+	Tier    string `json:"tier" jsonschema:"global (every parent folder), parent (one parent folder) or project (one project)"`                                    //nolint:lll // a struct tag cannot be split across lines
+	Pattern string `json:"pattern" jsonschema:"a gitignore-syntax pattern, relative to the project root; a leading ! re-includes"`                                 //nolint:lll // a struct tag cannot be split across lines
 
 	Target
 }
@@ -130,9 +130,10 @@ func (s *Server) addRuleTools() {
 	}, s.deleteRule)
 
 	mcp.AddTool(s.mcp, &mcp.Tool{
-		Name:        "rule_history",
-		Title:       "Rule history",
-		Description: "List the changes to rules and approvals, newest first: who made each one (this machine's cli, app or mcp, or a peer) and what it changed.",
+		Name:  "rule_history",
+		Title: "Rule history",
+		Description: "List the changes to rules and approvals, newest first: who made each one " +
+			"(this machine's cli, app or mcp, or a peer) and what it changed.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}, s.ruleHistory)
 }
@@ -269,6 +270,9 @@ func (s *Server) scope(ctx context.Context, tier string, t Target) (rules.Scope,
 		}
 
 		return rules.ProjectScope(loc.Folder.FolderID, loc.Project), nil
+	case rules.TierDefault:
+		// The built-in defaults are not edited through rules.
+		fallthrough
 	default:
 		return rules.Scope{}, fmt.Errorf("tier must be global, parent or project, not %q", tier)
 	}

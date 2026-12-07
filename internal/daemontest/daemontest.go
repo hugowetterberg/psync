@@ -6,6 +6,7 @@ package daemontest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -132,17 +133,17 @@ func WithLogger(l *slog.Logger) Option {
 // the peer listener on a free loopback port. The socket lives under
 // os.TempDir rather than t.TempDir, because unix socket paths are limited
 // to 107 bytes and test names make t.TempDir long.
-func NewConfig(t testing.TB) config.Config {
-	t.Helper()
+func NewConfig(tb testing.TB) config.Config {
+	tb.Helper()
 
-	base := t.TempDir()
+	base := tb.TempDir()
 
-	sockDir, err := os.MkdirTemp("", "psync-sock-")
+	sockDir, err := os.MkdirTemp("", "psync-sock-") //nolint:usetesting // A unix socket path must fit in 107 bytes.
 	if err != nil {
-		t.Fatalf("create socket directory: %v", err)
+		tb.Fatalf("create socket directory: %v", err)
 	}
 
-	t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+	tb.Cleanup(func() { _ = os.RemoveAll(sockDir) })
 
 	return config.Config{
 		StateDir:   filepath.Join(base, "state"),
@@ -155,23 +156,25 @@ func NewConfig(t testing.TB) config.Config {
 
 // Logger returns a logger that writes through t, tagged with the instance
 // name so that output from several daemons can be told apart.
-func Logger(t testing.TB, name string, level slog.Level) *slog.Logger {
-	return slog.New(slog.NewTextHandler(t.Output(), &slog.HandlerOptions{
+func Logger(tb testing.TB, name string, level slog.Level) *slog.Logger {
+	tb.Helper()
+
+	return slog.New(slog.NewTextHandler(tb.Output(), &slog.HandlerOptions{
 		Level: level,
 	})).With("instance", name)
 }
 
 // Open opens a daemon without starting it, for tests that expect Open to
 // fail. A daemon it does open is closed when the test ends.
-func Open(t testing.TB, name string, opts ...Option) (*daemon.Daemon, config.Config, error) {
-	t.Helper()
+func Open(tb testing.TB, name string, opts ...Option) (*daemon.Daemon, config.Config, error) {
+	tb.Helper()
 
 	s := setup{level: slog.LevelDebug}
 	for _, o := range opts {
 		o(&s)
 	}
 
-	fresh := NewConfig(t)
+	fresh := NewConfig(tb)
 
 	cfg := s.cfg
 	if cfg.StateDir == "" {
@@ -201,7 +204,7 @@ func Open(t testing.TB, name string, opts ...Option) (*daemon.Daemon, config.Con
 
 	cfg, err := cfg.Resolve()
 	if err != nil {
-		t.Fatalf("resolve config: %v", err)
+		tb.Fatalf("resolve config: %v", err)
 	}
 
 	syncOpts := s.sync
@@ -233,10 +236,10 @@ func Open(t testing.TB, name string, opts ...Option) (*daemon.Daemon, config.Con
 
 	logger := s.logger
 	if logger == nil {
-		logger = Logger(t, name, s.level)
+		logger = Logger(tb, name, s.level)
 	}
 
-	d, err := daemon.Open(t.Context(), daemon.Options{
+	d, err := daemon.Open(tb.Context(), daemon.Options{
 		Config:         cfg,
 		Logger:         logger,
 		Migrations:     s.migrations,
@@ -253,25 +256,25 @@ func Open(t testing.TB, name string, opts ...Option) (*daemon.Daemon, config.Con
 		}, s.scanner...),
 	})
 	if err != nil {
-		return nil, cfg, err
+		return nil, cfg, fmt.Errorf("open daemon: %w", err)
 	}
 
-	t.Cleanup(func() { _ = d.Close() })
+	tb.Cleanup(func() { _ = d.Close() })
 
 	return d, cfg, nil
 }
 
 // Start opens a daemon and serves it until the test ends. It fails the
 // test if the daemon cannot start.
-func Start(t testing.TB, name string, opts ...Option) *Instance {
-	t.Helper()
+func Start(tb testing.TB, name string, opts ...Option) *Instance {
+	tb.Helper()
 
-	d, cfg, err := Open(t, name, opts...)
+	d, cfg, err := Open(tb, name, opts...)
 	if err != nil {
-		t.Fatalf("start daemon %q: %v", name, err)
+		tb.Fatalf("start daemon %q: %v", name, err)
 	}
 
-	// Not t.Context: that is cancelled before cleanups run, and Stop
+	// Not tb.Context: that is cancelled before cleanups run, and Stop
 	// should be what ends the daemon.
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -288,10 +291,10 @@ func Start(t testing.TB, name string, opts ...Option) *Instance {
 		inst.done <- d.Serve(ctx)
 	}()
 
-	t.Cleanup(func() {
+	tb.Cleanup(func() {
 		err := inst.Stop()
 		if err != nil {
-			t.Errorf("stop daemon %q: %v", name, err)
+			tb.Errorf("stop daemon %q: %v", name, err)
 		}
 	})
 
@@ -335,20 +338,20 @@ func (inst *Instance) ID() string {
 // Pair pairs a and b the way a user would: a probes b's address and pins
 // the fingerprint found there, then b accepts a's pending request. It
 // fails the test unless both end up paired.
-func Pair(t testing.TB, a, b *Instance) {
-	t.Helper()
+func Pair(tb testing.TB, a, b *Instance) {
+	tb.Helper()
 
-	ctx := t.Context()
+	ctx := tb.Context()
 
 	probe, err := a.Client.Peers.ProbePeer(ctx, &localv1.ProbePeerRequest{
 		Addresses: []string{b.PeerAddr()},
 	})
 	if err != nil {
-		t.Fatalf("%s probes %s: %v", a.Name, b.Name, err)
+		tb.Fatalf("%s probes %s: %v", a.Name, b.Name, err)
 	}
 
 	if probe.GetId() != b.ID() {
-		t.Fatalf("%s found %s at %s, want %s", a.Name, probe.GetId(), b.PeerAddr(), b.ID())
+		tb.Fatalf("%s found %s at %s, want %s", a.Name, probe.GetId(), b.PeerAddr(), b.ID())
 	}
 
 	_, err = a.Client.Peers.AddPeer(ctx, &localv1.AddPeerRequest{
@@ -356,16 +359,16 @@ func Pair(t testing.TB, a, b *Instance) {
 		Id:        probe.GetId(),
 	})
 	if err != nil {
-		t.Fatalf("%s adds %s: %v", a.Name, b.Name, err)
+		tb.Fatalf("%s adds %s: %v", a.Name, b.Name, err)
 	}
 
 	res, err := b.Client.Peers.AcceptPeer(ctx, &localv1.AcceptPeerRequest{Id: a.ID()})
 	if err != nil {
-		t.Fatalf("%s accepts %s: %v", b.Name, a.Name, err)
+		tb.Fatalf("%s accepts %s: %v", b.Name, a.Name, err)
 	}
 
 	if res.GetPeer().GetState() != localv1.PeerState_PEER_STATE_PAIRED {
-		t.Fatalf("%s sees %s as %v after accepting: %s", b.Name, a.Name,
+		tb.Fatalf("%s sees %s as %v after accepting: %s", b.Name, a.Name,
 			res.GetPeer().GetState(), res.GetPeer().GetLastError())
 	}
 }

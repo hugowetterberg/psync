@@ -126,6 +126,7 @@ func (f *Forwarder) forward(w http.ResponseWriter, r *http.Request, target strin
 			u += "?" + r.URL.RawQuery
 		}
 
+		//nolint:gosec // the target is a paired peer, not a caller-chosen host.
 		out, err := http.NewRequestWithContext(ctx, r.Method, u, bytes.NewReader(body))
 		if err != nil {
 			return connect.NewError(connect.CodeInternal, err)
@@ -142,7 +143,7 @@ func (f *Forwarder) forward(w http.ResponseWriter, r *http.Request, target strin
 		// on every call, and refuses what is only ever done locally.
 		// Calls that arrive from peers never reach this forwarder (it
 		// wraps the local socket only), so forwarding is a single hop.
-		res, err := hc.Do(out)
+		res, err := hc.Do(out) //nolint:gosec // the target is a paired peer, not a caller-chosen host.
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", addr, err))
 
@@ -152,6 +153,8 @@ func (f *Forwarder) forward(w http.ResponseWriter, r *http.Request, target strin
 
 			continue
 		}
+
+		defer func() { _ = res.Body.Close() }()
 
 		f.relay(w, res)
 
@@ -165,8 +168,6 @@ func (f *Forwarder) forward(w http.ResponseWriter, r *http.Request, target strin
 // relay copies the peer's response to the caller as it arrives, so that
 // a server stream reaches the caller message by message.
 func (f *Forwarder) relay(w http.ResponseWriter, res *http.Response) {
-	defer func() { _ = res.Body.Close() }()
-
 	copyHeaders(w.Header(), res.Header)
 	w.WriteHeader(res.StatusCode)
 

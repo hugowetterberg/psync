@@ -846,7 +846,7 @@ func (e *Engine) releaseAll(ctx context.Context) {
 		for _, p := range projects {
 			err := e.stampProject(ctx, p.ID)
 			if err == nil {
-				_, err = e.st.releaseTombstones(ctx, p.ID)
+				err = e.st.releaseTombstones(ctx, p.ID)
 			}
 
 			if err != nil && ctx.Err() == nil {

@@ -196,7 +196,11 @@ func (n *notifyWatcher) Add(dir string) error {
 		return fmt.Errorf("%w: %s: %w", ErrLimit, dir, err)
 	}
 
-	return err
+	if err != nil {
+		return fmt.Errorf("watch %s: %w", dir, err)
+	}
+
+	return nil
 }
 
 func (n *notifyWatcher) Remove(dir string) error {
@@ -205,7 +209,11 @@ func (n *notifyWatcher) Remove(dir string) error {
 		return nil
 	}
 
-	return err
+	if err != nil {
+		return fmt.Errorf("stop watching %s: %w", dir, err)
+	}
+
+	return nil
 }
 
 func (n *notifyWatcher) Events() <-chan Event { return n.events }
@@ -218,14 +226,18 @@ func (n *notifyWatcher) Close() error {
 	err := n.w.Close()
 
 	go func() {
-		for range n.events { //nolint:revive // draining
+		for range n.events {
 		}
 	}()
 
 	go func() {
-		for range n.errors { //nolint:revive // draining
+		for range n.errors {
 		}
 	}()
 
-	return err
+	if err != nil {
+		return fmt.Errorf("close watcher: %w", err)
+	}
+
+	return nil
 }

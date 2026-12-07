@@ -79,7 +79,9 @@ const (
 )
 
 func rgb(hex uint32) color.NRGBA {
-	return color.NRGBA{R: uint8(hex >> 16), G: uint8(hex >> 8), B: uint8(hex), A: 0xff} //nolint:gosec // bytes of a literal
+	return color.NRGBA{
+		R: uint8(hex >> 16), G: uint8(hex >> 8), B: uint8(hex), A: 0xff, //nolint:gosec // The bytes of a colour literal.
+	}
 }
 
 var lightColors = map[fyne.ThemeColorName]color.Color{
@@ -174,9 +176,9 @@ func (t Theme) Icon(n fyne.ThemeIconName) fyne.Resource {
 
 	switch n {
 	case theme.IconNameNavigateNext:
-		name = "chevron-right"
+		name = iconChevronRight
 	case theme.IconNameMoveDown, theme.IconNameArrowDropDown:
-		name = "chevron-down"
+		name = iconChevronDown
 	case theme.IconNameArrowDropUp:
 		name = "chevron-up"
 	default:

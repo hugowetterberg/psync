@@ -184,6 +184,8 @@ func Defaults(kind Kind) []Rule {
 		src = defaultIgnore
 	case Demote:
 		src = defaultDemote
+	case Approve:
+		// Nothing is approved by default.
 	}
 
 	out := make([]Rule, len(src))

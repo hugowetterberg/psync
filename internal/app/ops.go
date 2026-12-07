@@ -38,9 +38,10 @@ func peerRank(p *localv1.Peer) int {
 		return 0
 	case localv1.PeerState_PEER_STATE_REQUESTED:
 		return 1
-	default:
-		return 2
+	case localv1.PeerState_PEER_STATE_PAIRED, localv1.PeerState_PEER_STATE_UNSPECIFIED:
 	}
+
+	return 2
 }
 
 // ProbePeer finds the certificate fingerprint at the first address that
@@ -305,7 +306,7 @@ func (s *Session) DeleteRule(ctx context.Context, id string) error {
 // RuleHistory lists changes to rules and approvals, newest first.
 func (s *Session) RuleHistory(ctx context.Context, limit int) ([]*localv1.RuleChange, error) {
 	res, err := s.c.Rules.ListRuleHistory(ctx, &localv1.ListRuleHistoryRequest{
-		Limit: int32(min(max(limit, 0), 1000)), //nolint:gosec // clamped
+		Limit: int32(min(max(limit, 0), 1000)),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list rule history: %w", err)

@@ -3,6 +3,7 @@ package filesync
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io"
 
 	"lukechampine.com/blake3"
@@ -105,7 +106,7 @@ func ChunkReader(r io.Reader, p ChunkParams, fn func(offset int64, data []byte) 
 		}
 
 		if err != nil {
-			return err
+			return fmt.Errorf("read content: %w", err)
 		}
 
 		buf = append(buf, b)

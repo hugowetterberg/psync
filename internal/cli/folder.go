@@ -29,7 +29,7 @@ func folderCommand() *cli.Command {
 
 func folderAddCommand() *cli.Command {
 	return &cli.Command{
-		Name:      "add",
+		Name:      addCommand,
 		Usage:     "make a directory a new parent folder",
 		ArgsUsage: "<path>",
 		Action: func(ctx context.Context, cmd *cli.Command) error {
@@ -96,7 +96,7 @@ func folderJoinCommand() *cli.Command {
 
 func folderListCommand() *cli.Command {
 	return &cli.Command{
-		Name:  "list",
+		Name:  listCommand,
 		Usage: "list parent folders",
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			c, err := clients(cmd)

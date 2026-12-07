@@ -249,6 +249,8 @@ func (d described) matches(e *Entry) bool {
 		return bytes.Equal(d.hash, e.Hash)
 	case index.Symlink:
 		return d.target == e.Target
+	case index.Dir:
+		return true
 	default:
 		return true
 	}
@@ -689,7 +691,7 @@ func (ap *applier) classifyOne(ctx context.Context, r Entry) (*action, error) {
 	if !stamped {
 		// Changed since the project was stamped a moment ago; this is
 		// the version the next stamp gives it.
-		lv = lv.With(ap.e.self, uint64(local.Seq))
+		lv = lv.With(ap.e.self, counter(local.Seq))
 		local.ModifiedBy = ap.e.self
 	}
 
@@ -1461,7 +1463,7 @@ func (ap *applier) settleDisplaced(a *action, name, rel string, local *Entry, lo
 	if d.kind == index.Dir || a.force || (expected && !loser) {
 		reason := "overwritten"
 		if a.force {
-			reason = "recovered"
+			reason = trashRecovered
 		}
 
 		err := treefs.Rename(ap.dirs.tmp, name, ap.dirs.trash, id)
@@ -1556,12 +1558,13 @@ func (ap *applier) applyDelete(a *action) error {
 		Reason: "deleted", Peer: ap.b.peer, Trashed: time.Now(),
 	}
 
-	if d.kind == index.Dir && a.unit {
+	switch {
+	case d.kind == index.Dir && a.unit:
 		// A repository: the scanner finds what was in it gone.
 		item.Reason = "deleted-git"
 		item.Size = 0
 		a.rescan = true
-	} else if d.kind == index.Dir {
+	case d.kind == index.Dir:
 		keep, err := ap.directoryInTheWay(a, parent, base)
 		if err != nil || keep {
 			return err
@@ -1578,7 +1581,7 @@ func (ap *applier) applyDelete(a *action) error {
 		// the peer has deleted too. It all goes with the directory.
 		item.Reason = "deleted-with-directory"
 		item.Size = 0
-	} else if !a.force && !d.matches(a.local) {
+	case !a.force && !d.matches(a.local):
 		// Not what the index has: the file was edited, or made, since
 		// the last scan. An edit beats a delete, so it stays, and the
 		// scan that finds it gives it a version that says so.
@@ -1590,7 +1593,7 @@ func (ap *applier) applyDelete(a *action) error {
 	}
 
 	if a.force {
-		item.Reason = "recovered"
+		item.Reason = trashRecovered
 	}
 
 	err = treefs.Rename(parent, base, ap.dirs.trash, id)
@@ -1692,12 +1695,12 @@ func (ap *applier) commit(ctx context.Context, complete bool) error {
 
 		err = index.ApplyTx(ctx, tx, project, changes)
 		if err != nil {
-			return err
+			return fmt.Errorf("update the index: %w", err)
 		}
 
 		err = history.Record(ctx, tx, project, time.Unix(0, now), ap.historyOf(owners))
 		if err != nil {
-			return err
+			return fmt.Errorf("record history: %w", err)
 		}
 
 		versions, err := newVersionWriter(ctx, tx, project)
@@ -1712,7 +1715,7 @@ func (ap *applier) commit(ctx context.Context, complete bool) error {
 
 			v := a.version
 			if a.bump {
-				v = v.With(self, uint64(seq))
+				v = v.With(self, counter(seq))
 			}
 
 			err := versions.put(ctx, a.remote.Path, v, a.modifiedBy, seq)
@@ -1796,7 +1799,7 @@ func (ap *applier) commitVersion(ctx context.Context, tx *sql.Tx, a *action) err
 
 	seq, err := index.NextSeq(ctx, tx)
 	if err != nil {
-		return err
+		return fmt.Errorf("allocate a sequence number: %w", err)
 	}
 
 	_, err = tx.ExecContext(ctx,
@@ -1808,7 +1811,7 @@ func (ap *applier) commitVersion(ctx context.Context, tx *sql.Tx, a *action) err
 
 	v := a.version
 	if a.bump {
-		v = v.With(ap.e.self, uint64(seq))
+		v = v.With(ap.e.self, counter(seq))
 	}
 
 	return putVersion(ctx, tx, project, a.remote.Path, v, a.modifiedBy, seq)

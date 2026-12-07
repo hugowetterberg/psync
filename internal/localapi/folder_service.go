@@ -282,12 +282,12 @@ func resolveDir(p string, create bool) (string, error) {
 		}
 	}
 
-	real, err := filepath.EvalSymlinks(p)
+	resolved, err := filepath.EvalSymlinks(p)
 	if err != nil {
 		return "", connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
-	info, err := os.Stat(real)
+	info, err := os.Stat(resolved)
 	if err != nil {
 		return "", connect.NewError(connect.CodeInvalidArgument, err)
 	}
@@ -297,7 +297,7 @@ func resolveDir(p string, create bool) (string, error) {
 			fmt.Errorf("%s is not a directory", p))
 	}
 
-	return real, nil
+	return resolved, nil
 }
 
 // within reports whether p is dir or below it.

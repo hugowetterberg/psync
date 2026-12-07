@@ -126,7 +126,7 @@ func (f *Faulty) Add(dir string) error {
 
 	err := f.inner.Add(dir)
 	if err != nil {
-		return err
+		return err //nolint:wrapcheck // Faulty passes the wrapped watcher's errors on as they are.
 	}
 
 	f.watched[dir] = true
@@ -140,7 +140,7 @@ func (f *Faulty) Remove(dir string) error {
 
 	delete(f.watched, dir)
 
-	return f.inner.Remove(dir)
+	return f.inner.Remove(dir) //nolint:wrapcheck // Faulty passes the wrapped watcher's errors on as they are.
 }
 
 func (f *Faulty) Events() <-chan watch.Event { return f.events }
@@ -149,5 +149,5 @@ func (f *Faulty) Errors() <-chan error       { return f.errs }
 func (f *Faulty) Close() error {
 	f.once.Do(func() { close(f.done) })
 
-	return f.inner.Close()
+	return f.inner.Close() //nolint:wrapcheck // Faulty passes the wrapped watcher's errors on as they are.
 }

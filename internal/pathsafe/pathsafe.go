@@ -151,8 +151,8 @@ func CheckProjectName(name string) error {
 // CheckMode accepts the file types psync syncs: regular files, directories
 // and symlinks. Sockets, FIFOs and devices are refused.
 func CheckMode(p string, mode fs.FileMode) error {
-	switch mode.Type() {
-	case 0, fs.ModeDir, fs.ModeSymlink:
+	t := mode.Type()
+	if t == 0 || t == fs.ModeDir || t == fs.ModeSymlink {
 		return nil
 	}
 

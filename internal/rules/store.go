@@ -65,6 +65,8 @@ func (s Scope) Covers(folderID, project string) bool {
 		return s.FolderID == folderID
 	case TierProject:
 		return s.FolderID == folderID && s.Project == project
+	case TierDefault:
+		// The defaults are not stored in a scope.
 	}
 
 	return false
@@ -84,6 +86,8 @@ func (s Scope) validate() error {
 		if s.FolderID == "" || s.Project == "" {
 			return errors.New("a project rule needs a folder and a project")
 		}
+	case TierDefault:
+		return errors.New("the built-in defaults are not stored")
 	default:
 		return fmt.Errorf("unknown rule tier %q", s.Tier)
 	}
@@ -766,7 +770,7 @@ func (w *writer) localChange(old, next *Row, actor Actor, undoes int64) error {
 	}
 
 	next.Seq = seq
-	next.Version = prev.With(w.s.self, uint64(seq))
+	next.Version = prev.With(w.s.self, uint64(seq)) //nolint:gosec // Sequence numbers start at 1.
 	next.ModifiedNS = w.s.now().UnixNano()
 	next.ModifiedBy = w.s.self
 
@@ -780,7 +784,7 @@ func (w *writer) localChange(old, next *Row, actor Actor, undoes int64) error {
 		action = ActionUndo
 	}
 
-	_, err = w.record(HistoryEntry{
+	err = w.record(HistoryEntry{
 		RuleID:     next.ID,
 		Action:     action,
 		Source:     SourceLocal,
@@ -814,7 +818,7 @@ func (s *Store) Stamp(ctx context.Context) (int, error) {
 
 			next := r
 			next.Seq = seq
-			next.Version = r.Version.With(s.self, uint64(seq))
+			next.Version = r.Version.With(s.self, uint64(seq)) //nolint:gosec // Sequence numbers start at 1.
 			next.ModifiedBy = s.self
 
 			if next.ModifiedNS == 0 {

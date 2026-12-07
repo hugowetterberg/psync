@@ -25,7 +25,7 @@ func (b *logBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	return b.buf.Write(p) //nolint:wrapcheck // a buffer
+	return b.buf.Write(p)
 }
 
 // records returns the logged records with the given message.

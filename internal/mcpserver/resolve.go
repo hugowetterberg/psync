@@ -15,9 +15,9 @@ import (
 // either an absolute path, which is what an agent knows (its working
 // directory), or a parent folder and a project name.
 type Target struct {
-	Path string `json:"path,omitempty" jsonschema:"absolute path of a project directory or of a file or directory inside one, such as your working directory"`
+	Path string `json:"path,omitempty" jsonschema:"absolute path of a project directory or of a file or directory inside one, such as your working directory"` //nolint:lll // a struct tag cannot be split across lines
 	// Folder and Project are the alternative to Path.
-	Folder  string `json:"folder,omitempty" jsonschema:"parent folder, by its shared ID or its absolute local path; use together with project instead of path"`
+	Folder  string `json:"folder,omitempty" jsonschema:"parent folder, by its shared ID or its absolute local path; use together with project instead of path"` //nolint:lll // a struct tag cannot be split across lines
 	Project string `json:"project,omitempty" jsonschema:"project name: a directory directly inside the parent folder"`
 }
 

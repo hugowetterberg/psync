@@ -96,27 +96,41 @@ type source struct {
 	dir     *treefs.Dir
 }
 
+// errNoSource is what openSource returns when there is nothing to serve
+// from. The nil source it returns with it serves nothing.
+var errNoSource = errors.New("nothing to serve from")
+
+// openSource opens the project to serve content from. When there is
+// nothing to serve from, it returns errNoSource and a nil source.
 func (s *session) openSource(folderID, project string) (*source, error) {
 	ref, ok, err := s.e.lookup(s.ctx, folderID, project)
-	if err != nil || !ok {
+	if err != nil {
 		return nil, err
 	}
 
+	if !ok {
+		return nil, errNoSource
+	}
+
 	out, _, err := s.e.st.optedOut(s.ctx, ref.Project.ID)
-	if err != nil || out {
+	if err != nil {
 		return nil, err
+	}
+
+	if out {
+		return nil, errNoSource
 	}
 
 	parent, err := treefs.Open(ref.Folder.Path)
 	if err != nil {
-		return nil, nil //nolint:nilerr // nothing to serve from
+		return nil, errNoSource
 	}
 
 	defer func() { _ = parent.Close() }()
 
 	proj, err := parent.OpenDir(ref.Project.Name, false)
 	if err != nil {
-		return nil, nil //nolint:nilerr // nothing to serve from
+		return nil, errNoSource
 	}
 
 	return &source{s: s, ref: ref, proj: proj}, nil
@@ -174,7 +188,7 @@ func (src *source) open(p string) (*os.File, treefs.Stat, error) {
 	if err != nil {
 		_ = f.Close()
 
-		return nil, treefs.Stat{}, err //nolint:wrapcheck // a path error already
+		return nil, treefs.Stat{}, err
 	}
 
 	return f, st, nil
@@ -304,7 +318,7 @@ func unavailable(index uint32) *peerv1.FileData {
 
 func (s *session) serveFiles(req *peerv1.GetFiles) error {
 	src, err := s.openSource(req.GetFolderId(), req.GetProject())
-	if err != nil {
+	if err != nil && !errors.Is(err, errNoSource) {
 		return err
 	}
 
@@ -394,7 +408,7 @@ func (src *source) chunkList(p string, hash []byte) ([]Chunk, bool, error) {
 
 func (s *session) serveChunkList(req *peerv1.GetChunkList) error {
 	src, err := s.openSource(req.GetFolderId(), req.GetProject())
-	if err != nil {
+	if err != nil && !errors.Is(err, errNoSource) {
 		return err
 	}
 
@@ -441,7 +455,7 @@ func (s *session) serveChunkList(req *peerv1.GetChunkList) error {
 
 func (s *session) serveRanges(req *peerv1.GetRanges) error {
 	src, err := s.openSource(req.GetFolderId(), req.GetProject())
-	if err != nil {
+	if err != nil && !errors.Is(err, errNoSource) {
 		return err
 	}
 
@@ -652,6 +666,7 @@ func (s *session) fetchSmall(ctx context.Context, ref projectRef, dirs *folderDi
 			if err == nil && !cur.item.Unavailable {
 				s.e.noteTransfer(ref, cur.item.Entry.Path, s.peer, false, cur.written)
 			}
+
 			cur = nil
 
 			if err != nil {

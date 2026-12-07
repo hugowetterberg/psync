@@ -155,6 +155,7 @@ func convertBrackets(seg string) string {
 			escaped = true
 		case c == '[' && i+1 < len(seg) && seg[i+1] == '!':
 			b.WriteByte('^')
+
 			i++
 		}
 	}

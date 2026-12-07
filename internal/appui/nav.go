@@ -401,7 +401,7 @@ func newMachinePicker(u *UI, changed func(string)) *machinePicker {
 	m.button = widget.NewButtonWithIcon("This machine", nil, m.open)
 	m.button.Importance = widget.LowImportance
 	m.button.IconPlacement = widget.ButtonIconTrailingText
-	u.setIcon(m.button, "chevron-down", theme.ColorNamePlaceHolder)
+	u.setIcon(m.button, iconChevronDown, theme.ColorNamePlaceHolder)
 
 	return &m
 }

@@ -82,7 +82,7 @@ func newActivityPanel(u *UI, title string) *activityPanel {
 		prefs.SetBool(prefActivityDay, i == 1)
 		p.restart()
 	})
-	p.way = newSegmented([]string{"Both", "In", "Out"}, prefs.IntWithFallback(prefActivityDirection, 0), func(i int) {
+	p.way = newSegmented(wayLabels, prefs.IntWithFallback(prefActivityDirection, 0), func(i int) {
 		prefs.SetInt(prefActivityDirection, i)
 		p.restart()
 	})
@@ -108,11 +108,22 @@ func boolIndex(b bool) int {
 	return 0
 }
 
+// wayLabels are the direction toggle's options, and wayDirections what
+// each of them asks the daemon for.
+var (
+	wayLabels     = []string{"Both", "In", "Out"}
+	wayDirections = []localv1.ActivityDirection{
+		localv1.ActivityDirection_ACTIVITY_DIRECTION_UNSPECIFIED,
+		localv1.ActivityDirection_ACTIVITY_DIRECTION_INCOMING,
+		localv1.ActivityDirection_ACTIVITY_DIRECTION_OUTGOING,
+	}
+)
+
 // query is what the panel follows, as its toggles are.
 func (p *activityPanel) query() app.ActivityQuery {
 	q := app.ActivityQuery{
 		Window: localv1.ActivityWindow_ACTIVITY_WINDOW_HOUR, FolderID: p.folderID, Project: p.project,
-		Direction: localv1.ActivityDirection(p.way.selected),
+		Direction: wayDirections[p.way.selected],
 	}
 
 	if p.span.selected == 1 {
@@ -490,7 +501,9 @@ func (r *legendRenderer) Refresh() {
 
 	if r.l.dim {
 		cr, cg, cb, _ := r.l.color.RGBA()
-		r.swatch.FillColor = color.NRGBA{R: uint8(cr >> 8), G: uint8(cg >> 8), B: uint8(cb >> 8), A: 0x40} //nolint:gosec // bytes
+		r.swatch.FillColor = color.NRGBA{
+			R: uint8(cr >> 8), G: uint8(cg >> 8), B: uint8(cb >> 8), A: 0x40, //nolint:gosec // 16-bit channels to bytes.
+		}
 		r.text.Color = theme.Color(theme.ColorNamePlaceHolder)
 	}
 

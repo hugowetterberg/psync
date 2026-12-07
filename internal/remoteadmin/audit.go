@@ -167,6 +167,7 @@ const auditColumns = `id, seq, started_ns, finished_ns, peer_id, peer_name,
 	procedure, request, code, error`
 
 func (a *Audit) query(ctx context.Context, q string, args ...any) ([]Entry, error) {
+	//nolint:gosec // q is one of the fixed clauses below, and values are bound.
 	rows, err := a.db.QueryContext(ctx, `SELECT `+auditColumns+` FROM admin_audit `+q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read audit log: %w", err)

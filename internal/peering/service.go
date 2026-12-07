@@ -135,7 +135,7 @@ func New(ctx context.Context, opts Options) (*Service, error) {
 		store:           NewStore(opts.DB),
 		logger:          opts.Logger,
 		name:            sanitizeName(opts.Name),
-		announce:        normalizeAll(opts.Announce, maxAddresses),
+		announce:        normalizeAll(opts.Announce),
 		protocols:       opts.Protocols,
 		maxPending:      opts.MaxPending,
 		pendingExpiry:   opts.PendingExpiry,
@@ -496,7 +496,7 @@ func (h *pairingHandler) RequestPairing(
 		return nil, connect.NewError(connect.CodeInvalidArgument, ErrSelf)
 	}
 
-	hints := normalizeAll(req.GetAddresses(), maxAddresses)
+	hints := normalizeAll(req.GetAddresses())
 
 	approved, err := s.store.RecordRequest(ctx, PairingRequest{
 		ID:        c.ID,
@@ -544,7 +544,7 @@ func (h *peerHandler) Hello(
 
 	theirs := rangeFromProto(req.GetProtocols())
 	version := Negotiate(s.protocols, theirs)
-	announced := normalizeAll(req.GetAddresses(), maxAddresses)
+	announced := normalizeAll(req.GetAddresses())
 
 	err := s.store.RecordContact(ctx, c.ID, Contact{
 		Name:      sanitizeName(req.GetName()),
@@ -633,7 +633,7 @@ func baseURL(addr string) string {
 // Probe connects to the first address that answers and returns the
 // fingerprint of the certificate found there, and that address.
 func (s *Service) Probe(ctx context.Context, addrs []string) (id, addr string, err error) {
-	addrs = normalizeAll(addrs, maxAddresses)
+	addrs = normalizeAll(addrs)
 	if len(addrs) == 0 {
 		return "", "", ErrNoAddresses
 	}
@@ -677,7 +677,7 @@ func (s *Service) Add(ctx context.Context, addrs []string, id string) (Peer, err
 		return Peer{}, ErrSelf
 	}
 
-	norm := normalizeAll(addrs, maxAddresses)
+	norm := normalizeAll(addrs)
 	if len(norm) == 0 {
 		return Peer{}, ErrNoAddresses
 	}
@@ -802,7 +802,7 @@ func (s *Service) contactAt(ctx context.Context, p Peer, addr string) error {
 	}
 
 	if connect.CodeOf(err) != connect.CodePermissionDenied {
-		return err //nolint:wrapcheck // wrapped with the address by the caller
+		return err
 	}
 
 	// The peer answered with the pinned certificate but doesn't approve
@@ -877,7 +877,7 @@ func (s *Service) hello(
 		Name:      sanitizeName(res.GetName()),
 		Protocols: theirs,
 		Version:   version,
-		Announced: normalizeAll(res.GetAddresses(), maxAddresses),
+		Announced: normalizeAll(res.GetAddresses()),
 		Dialed:    addr,
 	}, time.Now())
 }

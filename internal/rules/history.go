@@ -108,27 +108,25 @@ type HistoryEntry struct {
 	UndoneBy int64
 }
 
-func encodeSnapshot(s *Snapshot) (any, error) {
+// encodeSnapshot encodes a snapshot for the history, with no snapshot as
+// NULL.
+func encodeSnapshot(s *Snapshot) (sql.NullString, error) {
 	if s == nil {
-		return nil, nil
+		return sql.NullString{}, nil
 	}
 
 	b, err := json.Marshal(s)
 	if err != nil {
-		return nil, fmt.Errorf("encode rule snapshot: %w", err)
+		return sql.NullString{}, fmt.Errorf("encode rule snapshot: %w", err)
 	}
 
-	return string(b), nil
+	return sql.NullString{String: string(b), Valid: true}, nil
 }
 
-func decodeSnapshot(s sql.NullString) (*Snapshot, error) {
-	if !s.Valid {
-		return nil, nil
-	}
-
+func decodeSnapshot(s string) (*Snapshot, error) {
 	var out Snapshot
 
-	err := json.Unmarshal([]byte(s.String), &out)
+	err := json.Unmarshal([]byte(s), &out)
 	if err != nil {
 		return nil, fmt.Errorf("decode rule snapshot: %w", err)
 	}
@@ -144,16 +142,16 @@ func nullableID(id int64) any {
 	return id
 }
 
-// record writes a history entry and returns its ID.
-func (w *writer) record(h HistoryEntry) (int64, error) {
+// record writes a history entry.
+func (w *writer) record(h HistoryEntry) error {
 	before, err := encodeSnapshot(h.Before)
 	if err != nil {
-		return 0, err
+		return err
 	}
 
 	after, err := encodeSnapshot(h.After)
 	if err != nil {
-		return 0, err
+		return err
 	}
 
 	var id int64
@@ -166,18 +164,18 @@ RETURNING id`,
 		w.s.now().UnixNano(), h.RuleID, h.Action, h.Source, h.Actor, h.ModifiedBy,
 		before, after, nullableID(h.Undoes)).Scan(&id)
 	if err != nil {
-		return 0, fmt.Errorf("record rule change: %w", err)
+		return fmt.Errorf("record rule change: %w", err)
 	}
 
 	if h.Undoes != 0 {
 		_, err = w.tx.ExecContext(w.ctx,
 			`UPDATE rule_history SET undone_by = ? WHERE id = ?`, id, h.Undoes)
 		if err != nil {
-			return 0, fmt.Errorf("mark rule change undone: %w", err)
+			return fmt.Errorf("mark rule change undone: %w", err)
 		}
 	}
 
-	return id, nil
+	return nil
 }
 
 // HistoryFilter narrows History.
@@ -249,14 +247,18 @@ func scanHistory(rs rowScanner) (HistoryEntry, error) {
 
 	h.At = time.Unix(0, at).UTC()
 
-	h.Before, err = decodeSnapshot(before)
-	if err != nil {
-		return HistoryEntry{}, err
+	if before.Valid {
+		h.Before, err = decodeSnapshot(before.String)
+		if err != nil {
+			return HistoryEntry{}, err
+		}
 	}
 
-	h.After, err = decodeSnapshot(after)
-	if err != nil {
-		return HistoryEntry{}, err
+	if after.Valid {
+		h.After, err = decodeSnapshot(after.String)
+		if err != nil {
+			return HistoryEntry{}, err
+		}
 	}
 
 	return h, nil

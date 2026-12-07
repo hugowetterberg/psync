@@ -96,9 +96,11 @@ func New(opts Options) (*slog.Logger, func() error, error) {
 		return slog.New(slog.NewJSONHandler(stderr, &slog.HandlerOptions{
 			Level: opts.Level,
 		})), noop, nil
-	default:
-		return nil, nil, fmt.Errorf("unknown log format %q", opts.Format)
+	case FormatAuto:
+		// Resolved to one of the formats above before the switch.
 	}
+
+	return nil, nil, fmt.Errorf("unknown log format %q", opts.Format)
 }
 
 // StderrIsJournal reports whether stderr is the journal stream systemd
@@ -127,5 +129,5 @@ func fdIsJournalStream(fd int, journalStream string) bool {
 		return false
 	}
 
-	return uint64(st.Dev) == wantDev && uint64(st.Ino) == wantIno //nolint:unconvert,gosec // field types differ between platforms
+	return uint64(st.Dev) == wantDev && uint64(st.Ino) == wantIno //nolint:unconvert // Not uint64 on every platform.
 }

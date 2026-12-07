@@ -85,7 +85,7 @@ func TestParseLines(t *testing.T) {
 	}
 }
 
-func layer(t *testing.T, tier rules.Tier, kind rules.Kind, patterns ...string) []rules.Rule {
+func ignoreLayer(t *testing.T, tier rules.Tier, patterns ...string) []rules.Rule {
 	t.Helper()
 
 	var out []rules.Rule
@@ -96,7 +96,7 @@ func layer(t *testing.T, tier rules.Tier, kind rules.Kind, patterns ...string) [
 			t.Fatal(err)
 		}
 
-		out = append(out, rules.Rule{Kind: kind, Tier: tier, Pattern: p})
+		out = append(out, rules.Rule{Kind: rules.Ignore, Tier: tier, Pattern: p})
 	}
 
 	return out
@@ -131,9 +131,9 @@ func TestDefaultsAndLayering(t *testing.T) {
 	// A project rule re-includes a dependency tree the defaults ignore,
 	// and a later tier overrides an earlier one.
 	all := rules.Defaults(rules.Ignore)
-	all = append(all, layer(t, rules.TierGlobal, rules.Ignore, "*.log")...)
-	all = append(all, layer(t, rules.TierParent, rules.Ignore, "!keep.log")...)
-	all = append(all, layer(t, rules.TierProject, rules.Ignore, "!node_modules/", "secret/")...)
+	all = append(all, ignoreLayer(t, rules.TierGlobal, "*.log")...)
+	all = append(all, ignoreLayer(t, rules.TierParent, "!keep.log")...)
+	all = append(all, ignoreLayer(t, rules.TierProject, "!node_modules/", "secret/")...)
 
 	m = rules.NewMatcher(all)
 
@@ -160,7 +160,7 @@ func TestDefaultsAndLayering(t *testing.T) {
 }
 
 func TestExcludedDirectoryCannotBeReincluded(t *testing.T) {
-	all := layer(t, rules.TierGlobal, rules.Ignore, "build/", "!build/keep.txt")
+	all := ignoreLayer(t, rules.TierGlobal, "build/", "!build/keep.txt")
 	m := rules.NewMatcher(all)
 
 	if !m.Path("build/keep.txt", false).Matched {

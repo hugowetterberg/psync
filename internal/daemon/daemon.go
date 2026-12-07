@@ -149,7 +149,7 @@ func Open(ctx context.Context, opts Options) (_ *Daemon, outErr error) {
 	for _, dir := range []string{cfg.StateDir, cfg.ConfigDir} {
 		tightened, err := config.EnsurePrivateDir(dir)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("make directory private: %w", err)
 		}
 
 		if tightened {
@@ -208,7 +208,7 @@ func Open(ctx context.Context, opts Options) (_ *Daemon, outErr error) {
 
 	d.peers, err = peering.New(ctx, peerOpts)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("start peering: %w", err)
 	}
 
 	syncOpts := opts.Sync
@@ -415,7 +415,7 @@ func (d *Daemon) listen(ctx context.Context) error {
 
 	err := config.CheckSocketPath(path)
 	if err != nil {
-		return err
+		return fmt.Errorf("check socket path: %w", err)
 	}
 
 	_, err = config.EnsurePrivateDir(filepath.Dir(path))
@@ -470,6 +470,7 @@ func (d *Daemon) listen(ctx context.Context) error {
 	statusSvc.SetChanges(func() []<-chan struct{} {
 		return []<-chan struct{}{d.sync.Changed(), d.rules.Changed(), d.peers.Store().Changed()}
 	})
+
 	d.folders = localapi.NewFolderService(d.index, d.scanner, d.activity, d.sync, d.logger)
 	adminSvc := localapi.NewAdminService(d.peers, d.audit)
 	conflictSvc := localapi.NewConflictService(d.sync, d.index)
@@ -519,7 +520,7 @@ func (d *Daemon) listen(ctx context.Context) error {
 func (d *Daemon) listenMCP(ctx context.Context) error {
 	l, err := mcpserver.Listen(ctx, d.cfg.MCPAddr)
 	if err != nil {
-		return err
+		return fmt.Errorf("listen for MCP: %w", err)
 	}
 
 	d.mcpListener = l
@@ -539,7 +540,7 @@ func (d *Daemon) listenMCP(ctx context.Context) error {
 
 	handler, err := srv.Handler(l.Addr())
 	if err != nil {
-		return err
+		return fmt.Errorf("create MCP handler: %w", err)
 	}
 
 	baseCtx, stop := context.WithCancel(context.Background())

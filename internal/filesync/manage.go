@@ -218,7 +218,7 @@ UPDATE intent SET state = ?, tmp_name = '' WHERE project = ? AND path = ?`,
 
 				err := index.ApplyTx(ctx, tx, project, changes)
 				if err != nil {
-					return err
+					return fmt.Errorf("update the index: %w", err)
 				}
 
 				seq := changes[0].Entry.Seq
@@ -227,7 +227,7 @@ UPDATE intent SET state = ?, tmp_name = '' WHERE project = ? AND path = ?`,
 				if en.ModifiedBy == e.self {
 					// A change of this machine's, such as a parent
 					// directory it made for a peer's file.
-					v = v.With(e.self, uint64(seq))
+					v = v.With(e.self, counter(seq))
 				}
 
 				err = putVersion(ctx, tx, project, en.Path, v, en.ModifiedBy, seq)
@@ -338,7 +338,7 @@ func (e *Engine) recoverDisplaced(ctx context.Context, dirs *folderDirs, r *reco
 			return err //nolint:wrapcheck // a link error already
 		}
 
-		item.Kind, item.Hash, item.Size, item.Reason = d.kind, d.hash, d.stat.Size, "recovered"
+		item.Kind, item.Hash, item.Size, item.Reason = d.kind, d.hash, d.stat.Size, trashRecovered
 		r.trash = append(r.trash, item)
 
 		return nil
@@ -478,7 +478,7 @@ INSERT INTO project_optout(project, trash_id, opted_out_ns) VALUES (?, ?, ?)`,
 		// was deleted as far as the peers are concerned.
 		for _, table := range []string{"entry", "entry_version", "intent", "peer_project"} {
 			_, err := tx.ExecContext(ctx,
-				`DELETE FROM `+table+` WHERE project = ?`, p.ID)
+				`DELETE FROM `+table+` WHERE project = ?`, p.ID) //nolint:gosec // table is from a fixed list
 			if err != nil {
 				return fmt.Errorf("clear %s: %w", table, err)
 			}

@@ -34,7 +34,7 @@ type ConflictInfo struct {
 	Project    string    `json:"project"`
 	Path       string    `json:"path" jsonschema:"the file's path within the project"`
 	Kind       string    `json:"kind" jsonschema:"file, dir or symlink: the kind of the losing version"`
-	Reason     string    `json:"reason" jsonschema:"concurrent-edit, edit-delete (an edit beat a delete), dir-file (a directory beat a file) or local-edit (a local edit caught while a peer's version was put in place)"`
+	Reason     string    `json:"reason" jsonschema:"concurrent-edit, edit-delete (an edit beat a delete), dir-file (a directory beat a file) or local-edit (a local edit caught while a peer's version was put in place)"` //nolint:lll // a struct tag cannot be split across lines
 	LoserKept  bool      `json:"loser_kept" jsonschema:"whether the losing version is kept and can be shown or restored"`
 	Loser      PeerRef   `json:"loser" jsonschema:"the peer that made the losing version"`
 	Winner     PeerRef   `json:"winner" jsonschema:"the peer that made the version in place"`
@@ -64,7 +64,7 @@ type listConflictsIn struct {
 // ConflictList is what list_conflicts returns.
 type ConflictList struct {
 	Conflicts    []ConflictInfo    `json:"conflicts"`
-	RefConflicts []RefConflictInfo `json:"ref_conflicts" jsonschema:"git refs that lost a conflict, kept under refs/psync-conflict; resolve them with git merge or rebase"`
+	RefConflicts []RefConflictInfo `json:"ref_conflicts" jsonschema:"git refs that lost a conflict, kept under refs/psync-conflict; resolve them with git merge or rebase"` //nolint:lll // a struct tag cannot be split across lines
 }
 
 type conflictIn struct {
@@ -82,12 +82,12 @@ type ConflictDetail struct {
 	Loser   Version `json:"loser" jsonschema:"the losing version"`
 	// Diff is a unified diff from the version in place to the loser.
 	Diff      string `json:"diff,omitempty"`
-	Truncated bool   `json:"truncated,omitempty" jsonschema:"a version was larger than the diff limit, and only its start was compared"`
+	Truncated bool   `json:"truncated,omitempty" jsonschema:"a version was larger than the diff limit, and only its start was compared"` //nolint:lll // a struct tag cannot be split across lines
 }
 
 type resolveIn struct {
 	ID         string `json:"id" jsonschema:"the conflict's ID, or a unique prefix of it"`
-	Resolution string `json:"resolution" jsonschema:"keep-current: keep the version in place, the loser moves to the trash; restore-loser: put the loser in place, the current version moves to the trash; keep-both: write the loser next to the file for a manual merge"`
+	Resolution string `json:"resolution" jsonschema:"keep-current: keep the version in place, the loser moves to the trash; restore-loser: put the loser in place, the current version moves to the trash; keep-both: write the loser next to the file for a manual merge"` //nolint:lll // a struct tag cannot be split across lines
 }
 
 // ResolveResult is what resolve_conflict returns.
@@ -199,7 +199,7 @@ func (s *Server) showConflict(
 
 	detail, err := conflictview.Read(ctx, s.opts.Sync, f, c, s.opts.MaxDiffBytes)
 	if err != nil {
-		return nil, ConflictDetail{}, err
+		return nil, ConflictDetail{}, fmt.Errorf("read conflict versions: %w", err)
 	}
 
 	out.Current = detail.Current

@@ -256,7 +256,7 @@ func rawClient(t *testing.T, id *identity.Identity) *http.Client {
 	tr := &http.Transport{
 		TLSClientConfig: &tls.Config{
 			Certificates:       certs,
-			InsecureSkipVerify: true, //nolint:gosec // a test client
+			InsecureSkipVerify: true,
 			NextProtos:         []string{"h2"},
 			MinVersion:         tls.VersionTLS13,
 		},
@@ -633,7 +633,7 @@ func TestNormalizeAddress(t *testing.T) {
 		"fd7a:115c::1":        "[fd7a:115c::1]:8486",
 		"[fd7a:115c::1]":      "[fd7a:115c::1]:8486",
 		"[fd7a:115c::1]:9":    "[fd7a:115c::1]:9",
-		" laptop ":            "laptop:8486",
+		" laptop ":            "laptop:8486", //nolint:gocritic // the whitespace is the case under test
 	} {
 		got, err := peering.NormalizeAddress(in)
 		if err != nil || got != want {

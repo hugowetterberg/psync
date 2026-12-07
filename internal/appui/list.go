@@ -286,6 +286,7 @@ func fill(main fyne.CanvasObject, right ...fyne.CanvasObject) fyne.CanvasObject 
 // the sides with a hairline above it that runs from edge to edge.
 func section(title, note string, rows ...fyne.CanvasObject) fyne.CanvasObject {
 	head := []fyne.CanvasObject{subheading(title)}
+
 	if note != "" {
 		n := wrapped(note)
 		n.Importance = widget.LowImportance
@@ -303,14 +304,17 @@ func card(header fyne.CanvasObject, rows ...fyne.CanvasObject) fyne.CanvasObject
 		objs = append(objs, pad(4, 2, 8, 8, header))
 	}
 
+	afterLabel := false
+
 	for i, r := range rows {
 		// A group's label sits on its first row, with no line between,
 		// and the first row of a panel without a header has none above.
-		if (i > 0 || header != nil) && (i == 0 || !isGroupLabel(rows[i-1])) {
+		if (i > 0 || header != nil) && !afterLabel {
 			objs = append(objs, divider())
 		}
 
-		if isGroupLabel(r) {
+		afterLabel = isGroupLabel(r)
+		if afterLabel {
 			objs = append(objs, pad(8, 0, 8, 8, r))
 		} else {
 			objs = append(objs, pad(4, 4, 8, 8, r))
@@ -483,6 +487,7 @@ func (c *leftColumn) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 	}
 
 	w := min(c.width, size.Width/2)
+
 	objs[0].Move(fyne.NewPos(0, 0))
 	objs[0].Resize(fyne.NewSize(w, size.Height))
 	objs[1].Move(fyne.NewPos(w+c.gap, 0))

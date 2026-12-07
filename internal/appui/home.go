@@ -106,10 +106,10 @@ func homeTitle(s *localv1.GetSyncSummaryResponse) (title, icon string, c, tint f
 		return plural(int(s.GetConflicts()), "conflict needs you", "conflicts need you"), "alert",
 			theme.ColorNameError, colorNameBadge
 	case s.GetSyncingProjects() > 0:
-		return "Syncing " + plural(int(s.GetSyncingProjects()), "project", "projects"), "sync",
+		return "Syncing " + plural(int(s.GetSyncingProjects()), "project", "projects"), iconSync,
 			theme.ColorNamePrimary, colorNameTint
 	case s.GetFirstScanFolders() > 0:
-		return "First scan of " + plural(int(s.GetFirstScanFolders()), "folder", "folders"), "sync",
+		return "First scan of " + plural(int(s.GetFirstScanFolders()), "folder", "folders"), iconSync,
 			theme.ColorNamePrimary, colorNameTint
 	}
 

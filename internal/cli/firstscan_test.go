@@ -42,8 +42,12 @@ func TestStatusShowsFirstScan(t *testing.T) {
 		t.Fatalf("folder add exited %d: %s", code, out)
 	}
 
-	fields := strings.Fields(out[strings.Index(out, "psync folder join"):])
-	id := fields[3]
+	_, hint, ok := strings.Cut(out, "psync folder join")
+	if !ok {
+		t.Fatalf("folder add gave no join hint: %s", out)
+	}
+
+	id := strings.Fields(hint)[0]
 
 	waitFor(t, "a's first scan", func() bool {
 		ready, err := a.Daemon.Sync().FolderReady(t.Context(), id)

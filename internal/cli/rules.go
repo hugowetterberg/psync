@@ -50,7 +50,7 @@ func scopeFlags() []cli.Flag {
 			Usage: "parent folder, by shared ID or local path",
 		},
 		&cli.StringFlag{
-			Name:  "project",
+			Name:  projectFlag,
 			Usage: "project name within --folder",
 		},
 	}
@@ -64,15 +64,22 @@ func kindFlag(def string) cli.Flag {
 	}
 }
 
+// The rule kinds as they are named on the command line.
+const (
+	kindIgnore  = "ignore"
+	kindDemote  = "demote"
+	kindApprove = "approve"
+)
+
 func parseKind(s string) (localv1.RuleKind, error) {
 	switch s {
 	case "":
 		return localv1.RuleKind_RULE_KIND_UNSPECIFIED, nil
-	case "ignore":
+	case kindIgnore:
 		return localv1.RuleKind_RULE_KIND_IGNORE, nil
-	case "demote":
+	case kindDemote:
 		return localv1.RuleKind_RULE_KIND_DEMOTE, nil
-	case "approve":
+	case kindApprove:
 		return localv1.RuleKind_RULE_KIND_APPROVE, nil
 	default:
 		return 0, fmt.Errorf("unknown rule kind %q: use ignore, demote or approve", s)
@@ -82,11 +89,13 @@ func parseKind(s string) (localv1.RuleKind, error) {
 func kindName(k localv1.RuleKind) string {
 	switch k {
 	case localv1.RuleKind_RULE_KIND_IGNORE:
-		return "ignore"
+		return kindIgnore
 	case localv1.RuleKind_RULE_KIND_DEMOTE:
-		return "demote"
+		return kindDemote
 	case localv1.RuleKind_RULE_KIND_APPROVE:
-		return "approve"
+		return kindApprove
+	case localv1.RuleKind_RULE_KIND_UNSPECIFIED:
+		fallthrough
 	default:
 		return "?"
 	}
@@ -100,6 +109,8 @@ func tierName(t localv1.RuleTier) string {
 		return "parent"
 	case localv1.RuleTier_RULE_TIER_PROJECT:
 		return "project"
+	case localv1.RuleTier_RULE_TIER_UNSPECIFIED:
+		fallthrough
 	default:
 		return "?"
 	}
@@ -107,7 +118,7 @@ func tierName(t localv1.RuleTier) string {
 
 // scopeFromFlags derives the tier from the flags given.
 func scopeFromFlags(cmd *cli.Command) (*localv1.RuleScope, error) {
-	folder, project := cmd.String("folder"), cmd.String("project")
+	folder, project := cmd.String("folder"), cmd.String(projectFlag)
 
 	switch {
 	case folder == "" && project != "":
@@ -125,7 +136,7 @@ func scopeFromFlags(cmd *cli.Command) (*localv1.RuleScope, error) {
 
 func rulesListCommand() *cli.Command {
 	return &cli.Command{
-		Name:  "list",
+		Name:  listCommand,
 		Usage: "list rules; with --folder or --project, those that apply there",
 		Flags: append(scopeFlags(), kindFlag("")),
 		Action: func(ctx context.Context, cmd *cli.Command) error {
@@ -136,7 +147,7 @@ func rulesListCommand() *cli.Command {
 
 			req := localv1.ListRulesRequest{Kind: kind}
 
-			if cmd.String("folder") != "" || cmd.String("project") != "" {
+			if cmd.String("folder") != "" || cmd.String(projectFlag) != "" {
 				req.AppliesTo, err = scopeFromFlags(cmd)
 				if err != nil {
 					return err
@@ -229,10 +240,10 @@ func addRule(ctx context.Context, cmd *cli.Command, kind localv1.RuleKind) error
 
 func rulesAddCommand() *cli.Command {
 	return &cli.Command{
-		Name:      "add",
+		Name:      addCommand,
 		Usage:     "add a rule at the end of its tier",
 		ArgsUsage: "<pattern>",
-		Flags:     append(scopeFlags(), kindFlag("ignore")),
+		Flags:     append(scopeFlags(), kindFlag(kindIgnore)),
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			kind, err := parseKind(cmd.String("kind"))
 			if err != nil {
@@ -257,7 +268,7 @@ func rulesApproveCommand() *cli.Command {
 			"covers later versions of the files and new files that match.",
 		Flags: scopeFlags(),
 		Action: func(ctx context.Context, cmd *cli.Command) error {
-			if cmd.String("folder") == "" || cmd.String("project") == "" {
+			if cmd.String("folder") == "" || cmd.String(projectFlag) == "" {
 				return errors.New("an approval needs --folder and --project")
 			}
 
@@ -302,7 +313,7 @@ func rulesRemoveCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "rm",
 		Usage:     "delete a rule",
-		ArgsUsage: "<id>",
+		ArgsUsage: idArgs,
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			if cmd.Args().Len() != 1 {
 				return errors.New("give a rule ID")
@@ -334,7 +345,7 @@ func rulesHistoryCommand() *cli.Command {
 		Usage: "list changes to rules and approvals, newest first",
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "rule", Usage: "only changes to this rule (full ID)"},
-			&cli.IntFlag{Name: "limit", Usage: "at most this many", Value: 50},
+			&cli.IntFlag{Name: limitFlag, Usage: "at most this many", Value: 50},
 		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			c, err := clients(cmd)
@@ -344,7 +355,7 @@ func rulesHistoryCommand() *cli.Command {
 
 			res, err := c.Rules.ListRuleHistory(ctx, &localv1.ListRuleHistoryRequest{
 				RuleId: cmd.String("rule"),
-				Limit:  int32(min(cmd.Int("limit"), 10000)), //nolint:gosec // bounded
+				Limit:  int32(min(cmd.Int(limitFlag), 10000)), //nolint:gosec // bounded
 			})
 			if err != nil {
 				return fmt.Errorf("list rule history: %w", err)
@@ -402,6 +413,8 @@ func actionName(a localv1.RuleAction) string {
 		return "delete"
 	case localv1.RuleAction_RULE_ACTION_UNDO:
 		return "undo"
+	case localv1.RuleAction_RULE_ACTION_UNSPECIFIED:
+		fallthrough
 	default:
 		return "?"
 	}
@@ -419,7 +432,7 @@ func snapshotText(s *localv1.RuleSnapshot) string {
 		where += " " + s.GetFolderId()
 	case localv1.RuleTier_RULE_TIER_PROJECT:
 		where += " " + s.GetFolderId() + "/" + s.GetProject()
-	default:
+	case localv1.RuleTier_RULE_TIER_UNSPECIFIED, localv1.RuleTier_RULE_TIER_GLOBAL:
 	}
 
 	return fmt.Sprintf("%s %q (%s)", kindName(s.GetKind()), s.GetPattern(), where)
@@ -477,7 +490,7 @@ func rulesPendingCommand() *cli.Command {
 
 			res, err := c.Rules.ListPendingLargeFiles(ctx, &localv1.ListPendingLargeFilesRequest{
 				Folder:  cmd.String("folder"),
-				Project: cmd.String("project"),
+				Project: cmd.String(projectFlag),
 			})
 			if err != nil {
 				return fmt.Errorf("list pending large files: %w", err)

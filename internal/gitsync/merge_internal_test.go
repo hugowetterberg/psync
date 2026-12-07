@@ -406,10 +406,10 @@ func TestMergeStash(t *testing.T) {
 		t.Errorf("parsed back: %+v", back)
 	}
 
-	real := "0000000000000000000000000000000000000000 e2acb231b93e42406e974b5a81ea18a0f6fa62f7 " +
+	reflogLine := "0000000000000000000000000000000000000000 e2acb231b93e42406e974b5a81ea18a0f6fa62f7 " +
 		"A U Thor <author@example.com> 1796572595 +0100\tWIP on main: 9699a0c one"
 
-	e, ok := parseStashLine(real)
+	e, ok := parseStashLine(reflogLine)
 	if !ok || e.time != 1796572595 || e.oid != "e2acb231b93e42406e974b5a81ea18a0f6fa62f7" {
 		t.Errorf("parsed %+v, %v", e, ok)
 	}

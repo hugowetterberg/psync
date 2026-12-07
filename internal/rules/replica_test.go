@@ -40,23 +40,23 @@ func newReplica(t *testing.T, id string, opts ...rules.Option) *replica {
 
 func (r *replica) tick(d time.Duration) { r.clock = r.clock.Add(d) }
 
-// pull merges everything src changed since dst last pulled from it.
-func (dst *replica) pull(src *replica) rules.MergeResult {
-	dst.t.Helper()
+// pull merges everything src changed since r last pulled from it.
+func (r *replica) pull(src *replica) rules.MergeResult {
+	r.t.Helper()
 
-	ctx := dst.t.Context()
+	ctx := r.t.Context()
 
-	rows, upTo, more, err := src.store.RowsAfter(ctx, src.pulled[dst.name], 1000)
+	rows, upTo, more, err := src.store.RowsAfter(ctx, src.pulled[r.name], 1000)
 	if err != nil || more {
-		dst.t.Fatalf("rows after: %v (more %v)", err, more)
+		r.t.Fatalf("rows after: %v (more %v)", err, more)
 	}
 
-	res, err := dst.store.Merge(ctx, src.name, rows)
+	res, err := r.store.Merge(ctx, src.name, rows)
 	if err != nil {
-		dst.t.Fatalf("%s merges from %s: %v", dst.name, src.name, err)
+		r.t.Fatalf("%s merges from %s: %v", r.name, src.name, err)
 	}
 
-	src.pulled[dst.name] = upTo
+	src.pulled[r.name] = upTo
 
 	return res
 }
@@ -190,7 +190,7 @@ func TestConcurrentEditsConverge(t *testing.T) {
 	}{
 		{
 			name: "newer edit wins",
-			edit: func(t *testing.T, a, b *replica, id string) {
+			edit: func(t *testing.T, a, b *replica, id string) { //nolint:thelper // A case body, not a helper.
 				mustUpdate(t, a, id, "from-a")
 				b.tick(time.Second)
 				mustUpdate(t, b, id, "from-b")
@@ -199,7 +199,7 @@ func TestConcurrentEditsConverge(t *testing.T) {
 		},
 		{
 			name: "newer edit wins the other way",
-			edit: func(t *testing.T, a, b *replica, id string) {
+			edit: func(t *testing.T, a, b *replica, id string) { //nolint:thelper // A case body, not a helper.
 				a.tick(time.Second)
 				mustUpdate(t, a, id, "from-a")
 				mustUpdate(t, b, id, "from-b")
@@ -208,7 +208,7 @@ func TestConcurrentEditsConverge(t *testing.T) {
 		},
 		{
 			name: "equal times go to the higher peer ID",
-			edit: func(t *testing.T, a, b *replica, id string) {
+			edit: func(t *testing.T, a, b *replica, id string) { //nolint:thelper // A case body, not a helper.
 				mustUpdate(t, a, id, "from-a")
 				mustUpdate(t, b, id, "from-b")
 			},
@@ -216,7 +216,7 @@ func TestConcurrentEditsConverge(t *testing.T) {
 		},
 		{
 			name: "an edit beats a newer delete",
-			edit: func(t *testing.T, a, b *replica, id string) {
+			edit: func(t *testing.T, a, b *replica, id string) { //nolint:thelper // A case body, not a helper.
 				mustUpdate(t, a, id, "from-a")
 				b.tick(time.Hour)
 
@@ -451,7 +451,10 @@ func TestLargeFileGateAndRelease(t *testing.T) {
 		{Entry: index.Entry{Path: "small.bin", Kind: index.File, Size: 10, Hash: []byte{1}}, ContentChanged: true},
 		{Entry: index.Entry{Path: "data/a.parquet", Kind: index.File, Size: 5000, Hash: []byte{2}}, ContentChanged: true},
 		{Entry: index.Entry{Path: "data/b.csv", Kind: index.File, Size: 5000, Hash: []byte{3}}, ContentChanged: true},
-		{Entry: index.Entry{Path: ".git/objects/pack/x.pack", Kind: index.File, Size: 5000, Hash: []byte{4}}, ContentChanged: true},
+		{
+			Entry:          index.Entry{Path: ".git/objects/pack/x.pack", Kind: index.File, Size: 5000, Hash: []byte{4}},
+			ContentChanged: true,
+		},
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -39,6 +39,7 @@ func WriteUnit(w io.Writer, opts UnitOptions) error {
 	}
 
 	words := append([]string{opts.Exec}, opts.GlobalArgs...)
+
 	words = append(words, "daemon")
 	for i, word := range words {
 		words[i] = quote(word)

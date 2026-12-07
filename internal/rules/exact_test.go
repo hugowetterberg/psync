@@ -1,10 +1,14 @@
-package rules
+package rules_test
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/hugowetterberg/psync/internal/rules"
+)
 
 func TestExactPattern(t *testing.T) {
 	for _, p := range []string{"data/big.bin", "odd [1]/a*b?.bin", `back\slash`, "trailing  "} {
-		pat, err := ParsePattern(ExactPattern(p))
+		pat, err := rules.ParsePattern(rules.ExactPattern(p))
 		if err != nil {
 			t.Errorf("%q: %v", p, err)
 

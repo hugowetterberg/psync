@@ -17,7 +17,7 @@ func peerGrantAdminCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "grant-admin",
 		Usage:     "let a peer administer this machine remotely",
-		ArgsUsage: "<id>",
+		ArgsUsage: idArgs,
 		Description: "An admin peer can do everything here that the local CLI and app can,\n" +
 			"approving and forgetting peers included, except granting or revoking\n" +
 			"admin, which is done only on this machine. Remote calls are written to an\n" +
@@ -89,7 +89,7 @@ func peerRevokeAdminCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "revoke-admin",
 		Usage:     "stop a peer from administering this machine",
-		ArgsUsage: "<id>",
+		ArgsUsage: idArgs,
 		Description: "Calls the peer has in flight, open streams included, end at once.\n" +
 			"Forgetting a peer revokes its admin too.",
 		Action: func(ctx context.Context, cmd *cli.Command) error {
@@ -134,7 +134,7 @@ func auditCommand() *cli.Command {
 		Usage: "show what admin peers did on this machine remotely, newest first",
 		Flags: []cli.Flag{
 			&cli.IntFlag{
-				Name:  "limit",
+				Name:  limitFlag,
 				Usage: "how many entries to show",
 				Value: 50,
 			},
@@ -156,7 +156,7 @@ func auditCommand() *cli.Command {
 			}
 
 			res, err := c.Admin.ListAuditLog(ctx, &localv1.ListAuditLogRequest{
-				Limit: int32(cmd.Int("limit")), //nolint:gosec // a page size
+				Limit: int32(cmd.Int(limitFlag)), //nolint:gosec // a page size
 			})
 			if err != nil {
 				return fmt.Errorf("list audit log: %w", err)
@@ -243,7 +243,7 @@ func conflictCommand() *cli.Command {
 		Usage: "list and resolve file sync conflicts",
 		Commands: []*cli.Command{
 			{
-				Name:  "list",
+				Name:  listCommand,
 				Usage: "list conflicts, oldest first",
 				Flags: []cli.Flag{
 					&cli.BoolFlag{Name: "all", Usage: "include resolved conflicts"},
@@ -267,7 +267,7 @@ func conflictCommand() *cli.Command {
 			{
 				Name:      "resolve",
 				Usage:     "resolve a conflict",
-				ArgsUsage: "<id>",
+				ArgsUsage: idArgs,
 				Description: "--keep current keeps the version in the tree and moves the loser to\n" +
 					"the trash; loser puts the loser back and moves the current version to\n" +
 					"the trash; both writes the loser next to the file for a manual merge.",

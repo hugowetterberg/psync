@@ -28,7 +28,7 @@ var ErrNotConfirmed = errors.New("not confirmed")
 
 func peerCommand() *cli.Command {
 	return &cli.Command{
-		Name:  "peer",
+		Name:  "peer", //nolint:goconst // the command name; the other uses are words in messages
 		Usage: "pair with other machines and manage peers",
 		Description: "Pairing is mutual. On machine A, 'psync peer add <address of B>' shows\n" +
 			"B's fingerprint and pins it once you confirm. B then lists a pending\n" +
@@ -97,7 +97,7 @@ func grantAdminFlag() cli.Flag {
 
 func peerAddCommand() *cli.Command {
 	return &cli.Command{
-		Name:      "add",
+		Name:      addCommand,
 		Usage:     "approve the machine at an address and ask it to pair",
 		ArgsUsage: "<address> [address...]",
 		Description: "Addresses are LAN IPs, Tailscale IPs or MagicDNS names, with an\n" +
@@ -187,6 +187,8 @@ func printAdded(w io.Writer, p *localv1.Peer) error {
 			msg = fmt.Sprintf("Approved %s, but could not reach it yet (%s).\n"+
 				"psync keeps trying in the background.\n", displayName(p), p.GetLastError())
 		}
+	case localv1.PeerState_PEER_STATE_UNSPECIFIED, localv1.PeerState_PEER_STATE_PENDING:
+		fallthrough
 	default:
 		msg = fmt.Sprintf("%s is %s.\n", displayName(p), stateName(p.GetState()))
 	}
@@ -203,7 +205,7 @@ func peerAcceptCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "accept",
 		Usage:     "accept a pending pairing request",
-		ArgsUsage: "<id>",
+		ArgsUsage: idArgs,
 		Description: "The ID may be shortened to any unique prefix of at least four\n" +
 			"characters, as 'psync peer list' shows it.",
 		Flags: []cli.Flag{grantAdminFlag()},
@@ -273,7 +275,7 @@ func peerForgetCommand() *cli.Command {
 	return &cli.Command{
 		Name:      "forget",
 		Usage:     "remove a peer or decline a pending request",
-		ArgsUsage: "<id>",
+		ArgsUsage: idArgs,
 		Description: "A forgotten peer can no longer reach this machine. If it still has this\n" +
 			"machine approved, its next connection shows up as a new pending request.",
 		Action: func(ctx context.Context, cmd *cli.Command) error {
@@ -308,7 +310,7 @@ func peerForgetCommand() *cli.Command {
 
 func peerListCommand() *cli.Command {
 	return &cli.Command{
-		Name:  "list",
+		Name:  listCommand,
 		Usage: "list peers and pending pairing requests",
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			c, err := clients(cmd)
@@ -426,6 +428,8 @@ func stateName(s localv1.PeerState) string {
 		return "requested"
 	case localv1.PeerState_PEER_STATE_PAIRED:
 		return "paired"
+	case localv1.PeerState_PEER_STATE_UNSPECIFIED:
+		fallthrough
 	default:
 		return "unknown"
 	}

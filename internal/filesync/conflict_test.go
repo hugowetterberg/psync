@@ -10,24 +10,24 @@ import (
 	"github.com/hugowetterberg/psync/internal/filesync"
 )
 
-func setMtime(t testing.TB, path string, at time.Time) {
-	t.Helper()
+func setMtime(tb testing.TB, path string, at time.Time) {
+	tb.Helper()
 
-	must(t, os.Chtimes(path, at, at))
+	must(tb, os.Chtimes(path, at, at))
 }
 
 // workingTreeIsClean fails if a conflict left anything in the tree
 // besides the files the test put there.
-func workingTreeIsClean(t testing.TB, tree map[string]string, want ...string) {
-	t.Helper()
+func workingTreeIsClean(tb testing.TB, tree map[string]string, want ...string) {
+	tb.Helper()
 
 	if len(tree) != len(want) {
-		t.Errorf("tree = %v, want exactly %v", tree, want)
+		tb.Errorf("tree = %v, want exactly %v", tree, want)
 	}
 
 	for _, w := range want {
 		if _, ok := tree[w]; !ok {
-			t.Errorf("%s is missing from the tree", w)
+			tb.Errorf("%s is missing from the tree", w)
 		}
 	}
 }

@@ -13,7 +13,7 @@ import (
 )
 
 func TestNotify(t *testing.T) {
-	dir, err := os.MkdirTemp("", "psync-notify")
+	dir, err := os.MkdirTemp("", "psync-notify") //nolint:usetesting // A unix socket path must fit in 107 bytes.
 	if err != nil {
 		t.Fatal(err)
 	}

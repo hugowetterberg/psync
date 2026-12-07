@@ -15,24 +15,24 @@ import (
 // project of the peer's folder, what FolderReady, OptedOut and SyncStatus
 // say project by project. The two are read one after the other, so a
 // caller retries a disagreement until the sync state holds still.
-func folderSyncAgrees(t testing.TB, p *peer) (string, bool) {
-	t.Helper()
+func folderSyncAgrees(tb testing.TB, p *peer) (string, bool) {
+	tb.Helper()
 
-	ctx := t.Context()
+	ctx := tb.Context()
 	sync := p.Daemon.Sync()
 
 	fs, err := sync.FolderSyncStatus(ctx, folderID)
-	must(t, err)
+	must(tb, err)
 
 	ready, err := sync.FolderReady(ctx, folderID)
-	must(t, err)
+	must(tb, err)
 
 	if fs.Ready != ready {
 		return fmt.Sprintf("%s: ready %v, want %v", p.name, fs.Ready, ready), false
 	}
 
 	projects, err := p.Daemon.Index().Projects(ctx, p.folder.ID)
-	must(t, err)
+	must(tb, err)
 
 	if len(fs.Projects) != len(projects) {
 		return fmt.Sprintf("%s: %d projects, want %d", p.name, len(fs.Projects), len(projects)), false
@@ -45,10 +45,10 @@ func folderSyncAgrees(t testing.TB, p *peer) (string, bool) {
 		}
 
 		out, err := sync.OptedOut(ctx, folderID, proj.Name)
-		must(t, err)
+		must(tb, err)
 
 		peers, err := sync.SyncStatus(ctx, folderID, proj.Name)
-		must(t, err)
+		must(tb, err)
 
 		want := filesync.ProjectSync{OptedOut: out, Peers: peers}
 
@@ -99,6 +99,7 @@ func TestFolderSyncStatusAgrees(t *testing.T) {
 	rootB := filepath.Join(t.TempDir(), "tree-b")
 
 	files := map[string]treeFile{}
+
 	for _, proj := range []string{"b1", "b2", "b3"} {
 		for i := range 15 {
 			files[fmt.Sprintf("%s/f%02d.txt", proj, i)] = treeFile{content: proj}

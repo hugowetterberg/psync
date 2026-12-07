@@ -145,14 +145,19 @@ SELECT id, folder_id, path FROM parent_folder ORDER BY id`)
 		out = append(out, f)
 	}
 
-	return out, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, fmt.Errorf("list parent folders: %w", err)
+	}
+
+	return out, nil
 }
 
 // Project returns a project, creating it if it does not exist yet.
 func (ix *Index) Project(ctx context.Context, folder int64, name string) (Project, error) {
 	err := pathsafe.CheckProjectName(name)
 	if err != nil {
-		return Project{}, err
+		return Project{}, fmt.Errorf("add project: %w", err)
 	}
 
 	_, err = ix.db.ExecContext(ctx, `
@@ -209,7 +214,12 @@ SELECT id, name, scanned_ns FROM project WHERE folder = ? ORDER BY name`, folder
 		out = append(out, p)
 	}
 
-	return out, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, fmt.Errorf("list projects: %w", err)
+	}
+
+	return out, nil
 }
 
 // SetScanned records when a complete scan of the project finished.
@@ -241,14 +251,16 @@ func scanEntry(row scanner) (Entry, error) {
 	err := row.Scan(&e.Path, &e.FoldKey, &e.Kind, &deleted, &e.Hash, &target,
 		&ex, &e.Size, &e.MtimeNS, &e.CtimeNS, &inode, &dev, &e.IndexedNS, &e.Seq)
 	if err != nil {
-		return Entry{}, err
+		return Entry{}, fmt.Errorf("read entry: %w", err)
 	}
 
 	e.Target = target.String
 	e.Deleted = deleted != 0
 	e.Exec = ex != 0
-	e.Inode = uint64(inode)
-	e.Dev = uint64(dev)
+	// SQLite has only signed 64-bit integers, so the inode and device
+	// numbers are stored by their bit pattern and read back the same way.
+	e.Inode = uint64(inode) //nolint:gosec // a bit-pattern round trip, not a numeric conversion
+	e.Dev = uint64(dev)     //nolint:gosec // a bit-pattern round trip, not a numeric conversion
 
 	return e, nil
 }
@@ -268,13 +280,18 @@ func (ix *Index) Entries(ctx context.Context, project int64) (map[string]Entry, 
 	for rows.Next() {
 		e, err := scanEntry(rows)
 		if err != nil {
-			return nil, fmt.Errorf("read entry: %w", err)
+			return nil, err
 		}
 
 		out[e.Path] = e
 	}
 
-	return out, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, fmt.Errorf("list entries: %w", err)
+	}
+
+	return out, nil
 }
 
 // EntriesUnder returns the entries of a project at dir and below it,
@@ -303,13 +320,18 @@ WHERE project = ? AND (path = ? OR (path >= ? AND path < ?))`,
 	for rows.Next() {
 		e, err := scanEntry(rows)
 		if err != nil {
-			return nil, fmt.Errorf("read entry: %w", err)
+			return nil, err
 		}
 
 		out[e.Path] = e
 	}
 
-	return out, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, fmt.Errorf("list entries: %w", err)
+	}
+
+	return out, nil
 }
 
 // Entry returns one entry, or ErrNotFound.
@@ -322,7 +344,7 @@ func (ix *Index) Entry(ctx context.Context, project int64, path string) (Entry, 
 	}
 
 	if err != nil {
-		return Entry{}, fmt.Errorf("read entry: %w", err)
+		return Entry{}, err
 	}
 
 	return e, nil
@@ -445,7 +467,9 @@ ON CONFLICT(project, path) DO UPDATE SET
 		_, err := upsert.ExecContext(ctx,
 			project, e.Path, e.FoldKey, e.Kind, boolInt(e.Deleted),
 			e.Hash, target, boolInt(e.Exec), e.Size, e.MtimeNS, e.CtimeNS,
-			int64(e.Inode), int64(e.Dev), e.IndexedNS, e.Seq)
+			// The inode and device numbers are stored by their bit pattern,
+			// as SQLite has no unsigned 64-bit integer.
+			int64(e.Inode), int64(e.Dev), e.IndexedNS, e.Seq) //nolint:gosec // a bit-pattern round trip
 		if err != nil {
 			return fmt.Errorf("write entry %q: %w", e.Path, err)
 		}
@@ -499,7 +523,12 @@ ORDER BY fold_key, path`, project, project)
 		out[len(out)-1] = append(out[len(out)-1], p)
 	}
 
-	return out, rows.Err()
+	err = rows.Err()
+	if err != nil {
+		return nil, fmt.Errorf("find collisions: %w", err)
+	}
+
+	return out, nil
 }
 
 func boolInt(b bool) int64 {

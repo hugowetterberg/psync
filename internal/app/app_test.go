@@ -15,7 +15,7 @@ import (
 // TestInfo: the app reaches the workstation's daemon, and the headless
 // peer's through it.
 func TestInfo(t *testing.T) {
-	targets(t, func(t *testing.T, _ *desk, m machine) {
+	targets(t, func(t *testing.T, _ *desk, m machine) { //nolint:thelper // A subtest body that targets runs in t.Run.
 		info, err := m.session.Info(t.Context())
 		must(t, err)
 
@@ -41,7 +41,7 @@ func TestTargets(t *testing.T) {
 // TestPendingPeers: a pairing request is listed first, is approved only
 // with a confirmation click, and admin is granted only locally.
 func TestPendingPeers(t *testing.T) {
-	targets(t, func(t *testing.T, _ *desk, m machine) {
+	targets(t, func(t *testing.T, _ *desk, m machine) { //nolint:thelper // A subtest body that targets runs in t.Run.
 		ctx := t.Context()
 		c := startPeer(t, "newcomer")
 
@@ -173,7 +173,7 @@ func hasAdmin(t *testing.T, p *peer, id string) bool {
 
 // TestConflicts: a conflict is listed, shown with a diff and resolved.
 func TestConflicts(t *testing.T) {
-	targets(t, func(t *testing.T, _ *desk, m machine) {
+	targets(t, func(t *testing.T, _ *desk, m machine) { //nolint:thelper // A subtest body that targets runs in t.Run.
 		ctx := t.Context()
 
 		makeConflict(t, m.peer, m.other)
@@ -225,7 +225,6 @@ func TestConflicts(t *testing.T) {
 		if len(list) != 0 {
 			t.Errorf("unresolved after resolving: %v", list)
 		}
-
 	})
 }
 
@@ -256,7 +255,7 @@ func makeConflict(t *testing.T, loser, winner *peer) {
 
 // TestLargeFiles: a large file waits for an approval given in the app.
 func TestLargeFiles(t *testing.T) {
-	targets(t, func(t *testing.T, _ *desk, m machine) {
+	targets(t, func(t *testing.T, _ *desk, m machine) { //nolint:thelper // A subtest body that targets runs in t.Run.
 		ctx := t.Context()
 		big := strings.Repeat("x", 4*largeLimit)
 
@@ -292,7 +291,7 @@ func TestLargeFiles(t *testing.T) {
 // TestRules: rules are added, edited and deleted, the history records
 // the app, and a change is undone.
 func TestRules(t *testing.T) {
-	targets(t, func(t *testing.T, _ *desk, m machine) {
+	targets(t, func(t *testing.T, _ *desk, m machine) { //nolint:thelper // A subtest body that targets runs in t.Run.
 		ctx := t.Context()
 
 		r, err := m.session.AddRule(ctx, localv1.RuleKind_RULE_KIND_IGNORE,
@@ -367,7 +366,7 @@ func machineHasRule(t *testing.T, p *peer, id, pattern string) bool {
 // TestTrash: a file the other machine deleted is listed in the trash and
 // restored.
 func TestTrash(t *testing.T) {
-	targets(t, func(t *testing.T, _ *desk, m machine) {
+	targets(t, func(t *testing.T, _ *desk, m machine) { //nolint:thelper // A subtest body that targets runs in t.Run.
 		ctx := t.Context()
 
 		m.write("notes.txt", "keep me")
@@ -428,7 +427,7 @@ func TestTrash(t *testing.T) {
 // TestDemotedAndStaleLocks: the status view shows demoted directories,
 // with why, and stale locks.
 func TestDemotedAndStaleLocks(t *testing.T) {
-	targets(t, func(t *testing.T, _ *desk, m machine) {
+	targets(t, func(t *testing.T, _ *desk, m machine) { //nolint:thelper // A subtest body that targets runs in t.Run.
 		ctx := t.Context()
 
 		must(t, os.MkdirAll(m.path("generated"), 0o755))

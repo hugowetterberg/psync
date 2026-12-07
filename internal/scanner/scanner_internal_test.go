@@ -408,12 +408,10 @@ WHERE path = 'f.txt'`, st.size, st.mtimeNS, st.ctimeNS, int64(st.inode), indexed
 				if res.Hashed != 0 {
 					t.Errorf("settled file hashed again (%d)", res.Hashed)
 				}
-			} else {
+			} else if res.Hashed != 0 {
 				// A row written after the mtime tick is trusted, which
 				// is what keeps the scan cheap.
-				if res.Hashed != 0 {
-					t.Errorf("trusted stat was hashed (%d)", res.Hashed)
-				}
+				t.Errorf("trusted stat was hashed (%d)", res.Hashed)
 			}
 		})
 	}
@@ -911,6 +909,7 @@ func TestScanFileRateLimit(t *testing.T) {
 	}
 
 	start := time.Now()
+
 	e.scan("p")
 
 	if elapsed := time.Since(start); elapsed < 400*time.Millisecond {

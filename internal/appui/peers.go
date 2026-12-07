@@ -71,6 +71,7 @@ func newPeersView(u *UI) *peersView {
 		text.Objects[1].(*fyne.Container).Objects[0].(*widget.Label).SetText(v.peerState(p))
 
 		c := colorIdle
+
 		switch {
 		case p.GetState() == localv1.PeerState_PEER_STATE_PENDING, p.GetNeedsUpgrade():
 			c = colorWarn

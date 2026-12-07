@@ -141,6 +141,7 @@ func (e *Engine) Reconcile(ctx context.Context, q ActivityQuery) (ReconcileStats
 		out.Minutes[i] = -1
 	}
 
+	//nolint:gosec // the conditions are fixed strings; the values are bound
 	rows, err := e.opts.DB.QueryContext(ctx, `
 SELECT (t.at_ns - ?) / ?, sum(t.latency_ns * t.changes), sum(t.changes), max(t.at_ns),
        sum(CASE WHEN t.at_ns >= ? THEN t.latency_ns * t.changes ELSE 0 END),

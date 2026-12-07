@@ -41,7 +41,7 @@ func historyCommand() *cli.Command {
 			"made each change. With a path, only changes to it and what is below it.",
 		Flags: []cli.Flag{
 			&cli.IntFlag{
-				Name:  "limit",
+				Name:  limitFlag,
 				Usage: "how many changes to show",
 				Value: 50,
 			},
@@ -66,7 +66,7 @@ func historyCommand() *cli.Command {
 				FolderId: folder,
 				Project:  args[1],
 				Prefix:   true,
-				Limit:    int32(cmd.Int("limit")), //nolint:gosec // a page size
+				Limit:    int32(cmd.Int(limitFlag)), //nolint:gosec // a page size
 			}
 			if len(args) == 3 {
 				req.Path = args[2]
@@ -120,6 +120,8 @@ func opName(op localv1.ChangeOp) string {
 		return "modified"
 	case localv1.ChangeOp_CHANGE_OP_DELETE:
 		return "deleted"
+	case localv1.ChangeOp_CHANGE_OP_UNSPECIFIED:
+		fallthrough
 	default:
 		return "changed"
 	}
@@ -137,6 +139,13 @@ func peerLabel(id, name string) string {
 	}
 }
 
+// Words for a peer that is not connected, and for a peer or project that
+// does not take part in syncing.
+const (
+	peerOffline = "offline"
+	optedOut    = "opted out"
+)
+
 func writeStatus(w io.Writer, res *localv1.GetStatusResponse, now time.Time) error {
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 
@@ -151,7 +160,7 @@ func writeStatus(w io.Writer, res *localv1.GetStatusResponse, now time.Time) err
 		_, _ = fmt.Fprintln(tw, "  NAME\tID\tSTATE\tCONNECTION")
 
 		for _, p := range res.GetPeers() {
-			conn := "offline"
+			conn := peerOffline
 			if p.GetConnected() {
 				conn = "connected"
 			}
@@ -266,9 +275,9 @@ func writeProject(w io.Writer, p *localv1.ProjectStatus, now time.Time) {
 func projectPeerStateName(pp *localv1.ProjectPeer) string {
 	switch pp.GetState() {
 	case localv1.ProjectPeerState_PROJECT_PEER_STATE_OFFLINE:
-		return "offline"
+		return peerOffline
 	case localv1.ProjectPeerState_PROJECT_PEER_STATE_NOT_SHARING:
-		return "opted out"
+		return optedOut
 	case localv1.ProjectPeerState_PROJECT_PEER_STATE_FIRST_SCAN:
 		return "first scan"
 	case localv1.ProjectPeerState_PROJECT_PEER_STATE_SYNCING:
@@ -280,9 +289,9 @@ func projectPeerStateName(pp *localv1.ProjectPeer) string {
 
 	switch {
 	case !pp.GetConnected():
-		return "offline"
+		return peerOffline
 	case !pp.GetShares():
-		return "opted out"
+		return optedOut
 	case pp.GetInSync():
 		return "in sync"
 	default:
@@ -299,7 +308,9 @@ func projectStateName(s localv1.ProjectState) string {
 	case localv1.ProjectState_PROJECT_STATE_DORMANT:
 		return "dormant"
 	case localv1.ProjectState_PROJECT_STATE_OPTED_OUT:
-		return "opted out"
+		return optedOut
+	case localv1.ProjectState_PROJECT_STATE_UNSPECIFIED, localv1.ProjectState_PROJECT_STATE_UNKNOWN:
+		fallthrough
 	default:
 		return "unknown"
 	}

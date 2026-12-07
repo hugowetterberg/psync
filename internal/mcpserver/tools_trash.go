@@ -21,7 +21,7 @@ type TrashItem struct {
 	AbsPath string    `json:"abs_path,omitempty" jsonschema:"where it is restored to"`
 	Kind    string    `json:"kind"`
 	Size    int64     `json:"size"`
-	Reason  string    `json:"reason" jsonschema:"overwritten, deleted, deleted-with-directory, opt-out, conflict-resolved or recovered"`
+	Reason  string    `json:"reason" jsonschema:"overwritten, deleted, deleted-with-directory, opt-out, conflict-resolved or recovered"` //nolint:lll // a struct tag cannot be split across lines
 	Peer    *PeerRef  `json:"peer,omitempty" jsonschema:"the peer whose change put it here; absent for a local action"`
 	Trashed time.Time `json:"trashed"`
 	Expires time.Time `json:"expires"`
@@ -60,7 +60,7 @@ type PendingList struct {
 type approveIn struct {
 	Target
 
-	Pattern string `json:"pattern,omitempty" jsonschema:"gitignore-syntax pattern relative to the project root, such as data/*.parquet; when empty, path must name the file, and exactly that file is approved"`
+	Pattern string `json:"pattern,omitempty" jsonschema:"gitignore-syntax pattern relative to the project root, such as data/*.parquet; when empty, path must name the file, and exactly that file is approved"` //nolint:lll // a struct tag cannot be split across lines
 }
 
 func (s *Server) addTrashTools() {
