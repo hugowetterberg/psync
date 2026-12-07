@@ -21,7 +21,16 @@ func peerGrantAdminCommand() *cli.Command {
 		Description: "An admin peer can do everything here that the local CLI and app can,\n" +
 			"approving and forgetting peers included, except granting or revoking\n" +
 			"admin, which is done only on this machine. Remote calls are written to an\n" +
-			"audit log ('psync audit'). Revoke with 'psync peer revoke-admin'.",
+			"audit log ('psync audit'). Revoke with 'psync peer revoke-admin'.\n\n" +
+			"It asks for confirmation on a terminal; --yes grants without asking, for\n" +
+			"scripts and setups that run without one.",
+		Flags: []cli.Flag{
+			&cli.BoolFlag{
+				Name:    "yes",
+				Aliases: []string{"y"},
+				Usage:   "grant without asking for confirmation, so that no terminal is needed",
+			},
+		},
 		Action: func(ctx context.Context, cmd *cli.Command) error {
 			if cmd.Args().Len() != 1 {
 				return errors.New("give the ID of one peer")
@@ -32,9 +41,14 @@ func peerGrantAdminCommand() *cli.Command {
 				return err
 			}
 
-			in, err := terminalInput(cmd)
-			if err != nil {
-				return err
+			// Without --yes the grant needs a person at a terminal.
+			var in io.Reader
+
+			if !cmd.Bool("yes") {
+				in, err = terminalInput(cmd)
+				if err != nil {
+					return err
+				}
 			}
 
 			c, err := clients(cmd)
@@ -47,11 +61,13 @@ func peerGrantAdminCommand() *cli.Command {
 				return err
 			}
 
-			err = confirm(cmd, in, fmt.Sprintf(
-				"Let %s administer this machine remotely? It can then change rules,\n"+
-					"resolve conflicts and approve peers here.", displayName(p)))
-			if err != nil {
-				return err
+			if in != nil {
+				err = confirm(cmd, in, fmt.Sprintf(
+					"Let %s administer this machine remotely? It can then change rules,\n"+
+						"resolve conflicts and approve peers here.", displayName(p)))
+				if err != nil {
+					return err
+				}
 			}
 
 			_, err = c.Admin.GrantAdmin(ctx, &localv1.GrantAdminRequest{Id: p.GetId()})

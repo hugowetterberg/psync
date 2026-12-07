@@ -26,6 +26,12 @@ func TestRemoteAdminCommands(t *testing.T) {
 		t.Fatalf("grant-admin without a terminal: exit %d, %s", r.code, r.stderr)
 	}
 
+	// --yes does not get round granting only on the machine itself.
+	r = run(t, ws, nil, "--remote", remote, "peer", "grant-admin", "--yes", ws.ID()[:8])
+	if r.code == 0 || !strings.Contains(r.stderr, "only on the machine itself") {
+		t.Fatalf("grant-admin --yes with --remote: exit %d, %s", r.code, r.stderr)
+	}
+
 	r = run(t, ws, nil, "--remote", remote, "peer", "list")
 	if r.code == 0 || !strings.Contains(r.stderr, "permission_denied") {
 		t.Fatalf("remote peer list before the grant: exit %d, %s", r.code, r.stderr)
@@ -81,5 +87,24 @@ func TestRemoteAdminCommands(t *testing.T) {
 	r = run(t, ws, nil, "--remote", remote, "info")
 	if r.code == 0 || !strings.Contains(r.stderr, "permission_denied") {
 		t.Fatalf("remote info after revoking: exit %d, %s", r.code, r.stderr)
+	}
+}
+
+// TestGrantAdminYes: --yes grants admin without a terminal or a question,
+// as -y.
+func TestGrantAdminYes(t *testing.T) {
+	ws := daemontest.Start(t, "workstation")
+	hl := daemontest.Start(t, "headless")
+
+	daemontest.Pair(t, ws, hl)
+
+	r := run(t, hl, nil, "peer", "grant-admin", "-y", ws.ID()[:8])
+	if r.code != 0 || strings.Contains(r.stderr, "[y/N]") {
+		t.Fatalf("grant-admin -y: exit %d, %s", r.code, r.stderr)
+	}
+
+	r = run(t, hl, nil, "peer", "list")
+	if r.code != 0 || !strings.Contains(r.stdout, "paired, admin") {
+		t.Fatalf("peer list after grant-admin -y: %s%s", r.stdout, r.stderr)
 	}
 }

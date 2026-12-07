@@ -15,6 +15,8 @@ psync peer grant-admin <id>
 
 `grant-admin` takes a peer ID or a unique prefix of it, as `psync peer list`
 shows it, and like approving a peer asks for confirmation on a terminal.
+`--yes` (`-y`) grants without asking, for scripts and setups without one;
+forwarded from a peer it is refused like any grant.
 Admin can also be granted while approving: `psync peer add --grant-admin`
 and `psync peer accept --grant-admin`. `peer list` shows an admin peer as
 `paired, admin`. Only an approved peer can be granted admin.

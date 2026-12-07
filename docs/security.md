@@ -60,8 +60,11 @@ other.
 refuse to run unless standard input is a terminal, and ask for a `y`; the
 desktop app asks for a click in a dialog. Approval is not an MCP tool. An
 agent's shell has no terminal, so an agent cannot approve a peer by
-accident. This is a speed bump, not a wall: a program running as you can
-allocate a terminal, and it can read your private key anyway.
+accident. The exception is `grant-admin --yes`, which grants admin to a
+peer that is already approved without asking, for scripts: an agent that
+runs it does so on purpose. This is a speed bump, not a wall: a program
+running as you can allocate a terminal, and it can read your private key
+anyway.
 
 ## The peer listener
 
@@ -112,7 +115,7 @@ A machine can let another one administer it over the peer connection; see
 
 - **Admin is granted only on the machine being administered**, with
   `psync peer grant-admin` or `--grant-admin` when approving, both behind
-  the terminal confirmation. Granting and revoking admin, and the
+  the terminal confirmation unless `grant-admin --yes` skips it. Granting and revoking admin, and the
   `--grant-admin` flags of `peer add` and `peer accept`, are refused when
   forwarded, so a compromised admin peer cannot mint further admins or lock
   the owner out.
