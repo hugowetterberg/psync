@@ -87,13 +87,15 @@ more is written or the window moves on, at most once a second, and
 read `sync_transfer` by its time index.
 
 The **time to reconcile** rides along: how long a change took to be in
-place on the other machine, both ways. When a peer acknowledges a
-project's changes up to a sequence number, the changes in the newly
-acknowledged range that this machine made (`entry_version.modified_by`
-is this machine; what it applied from a peer and announced on is that
-peer's to time) are timed from their index time, when psync noticed
-them, to the acknowledgement: one sample per acknowledgement and
-project, with the number of changes and their mean, kept as outgoing.
+place on the other machine, both ways. When this machine sends an
+`IndexUpdate`, it notes the entries in it that it made itself
+(`entry_version.modified_by` is this machine; what it applied from a
+peer and announced on is that peer's to time). Only entries actually
+sent count: an update's range also covers what it leaves out, such as
+the inside of a repository. When the peer acknowledges the update, those
+changes are timed from their index time, when psync noticed them, to the
+acknowledgement: one sample per acknowledgement and project, with the
+number of changes and their mean, kept as outgoing.
 The machine then sends the peer a `ReconcileReport` on the sync stream
 with the same figures, and the peer keeps them as incoming. Both ends of
 every sample are on the clock of the machine that made the change, so

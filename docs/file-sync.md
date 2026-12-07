@@ -76,10 +76,18 @@ update for a folder the hello left out is answered by closing the stream.
 - `SyncHello` carries the sender's index ID and, per project, the last
   sequence number of the receiver's index it has made durable. The sender
   resumes after it if the index ID is still its own, and from the start
-  otherwise. The hello also says which projects the sender opted out of,
+  otherwise. It also takes that number as all the receiver is known to
+  hold: an applied acknowledgement beyond it, from before the stream
+  ended, may have been undone by a power loss before the receiver's
+  commit. The hello also says which projects the sender opted out of,
   and which parent folders it is still scanning for the first time.
 - `IndexUpdate` announces up to 1000 entries of one project, in sequence
-  order. A live file over the large-file limit that no approval matches
+  order. Nothing is announced from a parent folder without its `.psync`
+  directory, as on an unmounted disk or a deleted folder: its files could
+  not be served, and every path in it would look deleted. Its changes
+  wait until the folder is back. A scan writes the tombstones of what it
+  finds gone children first, so a directory's deletion is announced after
+  the deletion of everything in it. A live file over the large-file limit that no approval matches
   is left out; an approval gives it a new sequence number, which sends it
   (see [large files](rules.md#large-files)). At most four may be
   unacknowledged, so a receiver never queues a whole index. It also says
@@ -253,7 +261,8 @@ even when the two would fall into different updates.
 ### Deleting a project
 
 A project that is deleted as a whole on one machine (its directory is
-gone) is announced with `project_gone` on its `IndexUpdate`s. The
+gone, in a parent folder that is there) is announced with `project_gone`
+on its `IndexUpdate`s. The
 receiver moves its own project directory to the trash with one rename
 (reason `project-deleted`, ignored content and repository included)
 before it applies the update, provided nothing in it is news to the

@@ -1,9 +1,11 @@
 package filesync_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/hugowetterberg/psync/internal/filesync"
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -176,5 +178,55 @@ func TestTransferLog(t *testing.T) {
 
 	if first := list.GetTransfers()[0]; first.GetPath() != "big.bin" {
 		t.Errorf("the most bytes are not first: %v", first)
+	}
+}
+
+// The time to reconcile counts only the changes that were sent. The
+// inside of a repository is synced by git sync, not as files: an
+// IndexUpdate's range covers its entries without sending them, and they
+// are not counted as changes that reached the peer.
+func TestReconcileCountsOnlySentChanges(t *testing.T) {
+	a := startPeer(t, "a", filesync.Options{})
+	b := startPeer(t, "b", filesync.Options{})
+
+	notGit := func(rel string) bool { return strings.HasPrefix(rel, "proj/.git/") }
+
+	a.write("proj/.git/HEAD", "ref: refs/heads/main\n")
+	a.write("proj/readme", "readme")
+
+	pairAll(t, a, b)
+	convergeExcept(t, notGit, a, b)
+
+	changes := func(p *peer, dir string) int {
+		return p.count(`SELECT coalesce(sum(changes), 0) FROM reconcile_sample WHERE direction = '` + dir + `'`)
+	}
+
+	// One change of a's, timed on both sides.
+	a.write("proj/readme", "readme 2")
+	convergeExcept(t, notGit, a, b)
+
+	eventually(t, "the change is timed", func() bool {
+		return changes(a, "out") > 0 && changes(b, "in") > 0
+	})
+
+	out, in := changes(a, "out"), changes(b, "in")
+
+	// Changes inside the repository only: nothing is sent.
+	a.write("proj/.git/objects/ab/cdef", "object")
+	a.write("proj/.git/refs/heads/main", "0123\n")
+	a.write("proj/.git/index", "index")
+	convergeExcept(t, notGit, a, b)
+
+	if b.exists("proj/.git/objects/ab/cdef") {
+		t.Fatal("the object was synced as a file")
+	}
+
+	// Samples reach the database within the transfer log's flush
+	// interval, two seconds.
+	time.Sleep(3 * time.Second)
+
+	if changes(a, "out") != out || changes(b, "in") != in {
+		t.Errorf("changes that were never sent were timed: a out %d -> %d, b in %d -> %d",
+			out, changes(a, "out"), in, changes(b, "in"))
 	}
 }

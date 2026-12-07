@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/hugowetterberg/psync/internal/gitsync"
+	"github.com/hugowetterberg/psync/internal/index"
 	"github.com/hugowetterberg/psync/internal/peering"
 )
 
@@ -931,5 +932,75 @@ func TestOlderProtocolGetsNoGitSync(t *testing.T) {
 
 	if n := a.Daemon.Git().Stats().RefsRead.Load(); n != 0 {
 		t.Fatalf("a answered %d ref reads", n)
+	}
+}
+
+// A parent folder that is not there, as on an unmounted disk, makes every
+// repository in it look deleted. It is taken for unavailable instead: what
+// the peers agreed on for the repository is kept, so that the next round
+// after the disk is back merges against it rather than starting from
+// nothing.
+func TestUnavailableFolderKeepsRefBase(t *testing.T) {
+	a, b := pair(t)
+
+	bases := func(p *peer) int {
+		var n int
+
+		err := p.Daemon.DB().QueryRowContext(t.Context(),
+			`SELECT count(*) FROM git_ref_base`).Scan(&n)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return n
+	}
+
+	eventually(t, "a ref base on both", []*peer{a, b}, func() bool {
+		return bases(a) > 0 && bases(b) > 0
+	})
+
+	// The disk goes away: the mount point is an empty directory.
+	err := os.Rename(a.root, a.root+".away")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = os.Mkdir(a.root, 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		_ = os.Remove(a.root)
+		_ = os.Rename(a.root+".away", a.root)
+	})
+
+	// Make a look at the repository again, as a retry of an earlier
+	// failed look would: an index change under .git does.
+	proj, err := a.Daemon.Index().Project(t.Context(), a.folder.ID, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	err = a.Daemon.Index().Apply(t.Context(), proj.ID, []index.Change{{
+		Entry: index.Entry{
+			Path: ".git/HEAD", Kind: index.File, Hash: []byte("changed"),
+			IndexedNS: time.Now().UnixNano(),
+		},
+		ContentChanged: true,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a.Daemon.Git().Notify()
+
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if bases(a) == 0 || bases(b) == 0 {
+			t.Fatalf("the ref base was dropped while a's folder was away: a=%d b=%d", bases(a), bases(b))
+		}
+
+		time.Sleep(20 * time.Millisecond)
 	}
 }

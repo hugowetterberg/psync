@@ -1195,7 +1195,12 @@ func (w *walker) finish() error {
 		paths = append(paths, p)
 	}
 
+	// Children before their parents: the tombstones get sequence numbers
+	// in this order and are announced in it, so a peer that applies a
+	// directory's deletion has already applied the deletion of what was
+	// in it, even when the two arrive in different batches.
 	slices.Sort(paths)
+	slices.Reverse(paths)
 
 	for _, p := range paths {
 		e := w.old[p]

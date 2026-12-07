@@ -1,10 +1,15 @@
 package filesync_test
 
 import (
+	"database/sql"
+	"errors"
+	"fmt"
 	"os"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/hugowetterberg/psync/internal/filesync"
 )
@@ -124,8 +129,19 @@ func TestDeletedProjectWithUnseenContentStays(t *testing.T) {
 // other's announcement of what was in it has not been acknowledged yet.
 // The deleting peer's tombstones for the content show it had seen it;
 // keeping the directory would give it a new version that brings it back
-// on every machine.
+// on every machine. With more files than fit in one update, the content's
+// tombstones arrive in updates of their own, before the directory's.
 func TestDirectoryDeletedBeforeTheAnnouncementIsAcknowledged(t *testing.T) {
+	for _, n := range []int{1, 1100} {
+		t.Run(fmt.Sprintf("%d files", n), func(t *testing.T) {
+			directoryDeletedBeforeAck(t, n)
+		})
+	}
+}
+
+func directoryDeletedBeforeAck(t *testing.T, files int) {
+	t.Helper()
+
 	var (
 		hold    atomic.Bool
 		release = make(chan struct{})
@@ -161,11 +177,18 @@ func TestDirectoryDeletedBeforeTheAnnouncementIsAcknowledged(t *testing.T) {
 	// b's announcement of the directory's content stays unacknowledged.
 	hold.Store(true)
 
-	a.write("proj/dir/inner.txt", "inner")
+	name := func(i int) string {
+		return fmt.Sprintf("proj/dir/f%04d.txt", i)
+	}
+
+	for i := range files {
+		a.write(name(i), strconv.Itoa(i))
+	}
+
 	a.scan()
 
 	eventually(t, "the directory to reach b", func() bool {
-		return b.exists("proj/dir/inner.txt")
+		return b.exists(name(0)) && b.exists(name(files-1))
 	})
 
 	a.remove("proj/dir")
@@ -175,10 +198,95 @@ func TestDirectoryDeletedBeforeTheAnnouncementIsAcknowledged(t *testing.T) {
 		return !b.exists("proj/dir")
 	})
 
+	never(t, "b put the directory back", func() bool { return b.exists("proj/dir") })
+
 	unhold()
 	converge(t, a, b)
 
-	if a.exists("proj/dir") || b.exists("proj/dir") {
-		t.Error("the deleted directory came back")
+	// The bug was b keeping the directory under a version of its own,
+	// which beat the deletion everywhere. Whatever a makes of b's echoes
+	// once it acknowledges, b never made the directory a version.
+	var by string
+
+	err := b.Daemon.DB().QueryRowContext(t.Context(),
+		`SELECT modified_by FROM entry_version WHERE path = 'dir'`).Scan(&by)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal(err)
+	}
+
+	if by == b.ID() {
+		t.Error("b gave the deleted directory a version of its own")
+	}
+}
+
+// A parent folder whose disk is not mounted leaves an empty mount point,
+// where every project looks deleted, and a parent folder that is itself
+// deleted is treated the same way. Neither is announced as a deletion:
+// the peers keep their copies, and the project is whole on both machines
+// once the folder is back.
+func TestUnavailableFolderDeletesNothing(t *testing.T) {
+	for _, mountPoint := range []bool{true, false} {
+		name := "deleted folder"
+		if mountPoint {
+			name = "unmounted disk"
+		}
+
+		t.Run(name, func(t *testing.T) {
+			unavailableFolder(t, mountPoint)
+		})
+	}
+}
+
+func unavailableFolder(t *testing.T, mountPoint bool) {
+	t.Helper()
+
+	a := startPeer(t, "a", filesync.Options{})
+	b := startPeer(t, "b", filesync.Options{})
+
+	a.write("proj/a.txt", "a")
+	a.write("proj/sub/b.txt", "b")
+
+	pairAll(t, a, b)
+	converge(t, a, b)
+
+	// A change b has not seen, so that a has something to announce when
+	// b comes back.
+	b.stop()
+
+	a.write("proj/new.txt", "new")
+	a.scan()
+
+	// The folder goes away, leaving an empty mount point or nothing.
+	must(t, os.Rename(a.root, a.root+".away"))
+
+	if mountPoint {
+		must(t, os.Mkdir(a.root, 0o755))
+	}
+
+	b.resume()
+	connect(a, b)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !b.exists("proj/a.txt") || !b.exists("proj/sub/b.txt") {
+			t.Fatal("b deleted the project while a's folder was away")
+		}
+
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	// The folder comes back.
+	if mountPoint {
+		must(t, os.Remove(a.root))
+	}
+
+	must(t, os.Rename(a.root+".away", a.root))
+
+	converge(t, a, b)
+
+	for _, p := range []string{"proj/a.txt", "proj/sub/b.txt", "proj/new.txt"} {
+		if !a.exists(p) || !b.exists(p) {
+			t.Errorf("%s is missing after the folder came back: a=%v b=%v", p, a.exists(p), b.exists(p))
+		}
 	}
 }

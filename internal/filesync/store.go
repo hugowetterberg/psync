@@ -36,6 +36,9 @@ type Entry struct {
 	// Seq is the sequence number of the entry on the machine that holds
 	// it.
 	Seq int64
+	// IndexedNS is when this machine recorded the entry, in Unix
+	// nanoseconds. It is local, and not sent to peers.
+	IndexedNS int64
 }
 
 // SameContent reports whether two entries hold the same thing: both
@@ -301,7 +304,8 @@ func putVersion(
 }
 
 const entrySelect = `SELECT e.path, e.kind, e.deleted, e.hash, e.target,
-e.exec, e.size, e.mtime_ns, e.seq, v.version, v.modified_by, v.seq
+e.exec, e.size, e.mtime_ns, e.seq, v.version, v.modified_by, v.seq,
+e.indexed_ns
 FROM entry e
 LEFT JOIN entry_version v ON v.project = e.project AND v.path = e.path`
 
@@ -319,7 +323,7 @@ func scanEntry(row rowScanner) (e Entry, stamped bool, err error) {
 	)
 
 	err = row.Scan(&e.Path, &e.Kind, &deleted, &e.Hash, &target, &exec,
-		&e.Size, &e.MtimeNS, &e.Seq, &version, &modifiedBy, &vseq)
+		&e.Size, &e.MtimeNS, &e.Seq, &version, &modifiedBy, &vseq, &e.IndexedNS)
 	if err != nil {
 		return Entry{}, false, fmt.Errorf("scan entry: %w", err)
 	}
@@ -917,6 +921,21 @@ func (s *store) recordAck(ctx context.Context, peer string, project, applied, du
 UPDATE peer_project SET ack_applied = max(ack_applied, ?),
        ack_durable = max(ack_durable, ?)
 WHERE peer = ? AND project = ?`, applied, durable, peer, project)
+	if err != nil {
+		return fmt.Errorf("record peer watermarks: %w", err)
+	}
+
+	return nil
+}
+
+// resumeAcks sets a peer's watermarks to where it resumes after on a new
+// stream: what it made durable, and so what it holds after any crash.
+// An applied acknowledgement beyond it may have been undone by a power
+// loss before the peer committed, and is not kept.
+func (s *store) resumeAcks(ctx context.Context, peer string, project, resume int64) error {
+	_, err := s.db.ExecContext(ctx, `
+UPDATE peer_project SET ack_applied = ?, ack_durable = max(ack_durable, ?)
+WHERE peer = ? AND project = ?`, resume, resume, peer, project)
 	if err != nil {
 		return fmt.Errorf("record peer watermarks: %w", err)
 	}

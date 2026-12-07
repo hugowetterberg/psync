@@ -119,6 +119,10 @@ type session struct {
 	// outstanding lists, per project, the IndexUpdates the peer has not
 	// acknowledged yet.
 	outstanding map[int64][]int64
+	// timed lists, per project, this machine's own changes in each
+	// IndexUpdate the peer has not acknowledged yet, for the time to
+	// reconcile.
+	timed       map[int64][]sentChanges
 	windowFree  chan struct{}
 	pending     map[uint64]chan *peerv1.SyncMessage
 	nextRequest uint64
@@ -150,6 +154,7 @@ func (e *Engine) newSession(peer string, dialed bool) *session {
 		notify:      make(chan struct{}, 1),
 		acks:        make(map[int64]int64),
 		outstanding: make(map[int64][]int64),
+		timed:       make(map[int64][]sentChanges),
 		windowFree:  make(chan struct{}, 1),
 		pending:     make(map[uint64]chan *peerv1.SyncMessage),
 		workers:     make(map[int64]*projectWorker),
@@ -457,19 +462,16 @@ func (s *session) prepare(f index.Folder, p index.Project) (send bool, _ error) 
 
 		// What the peer resumes after, it has made durable, whether or
 		// not its acknowledgement made it here before the last stream
-		// ended.
-		err := e.st.recordAck(s.ctx, s.peer, p.ID, resume, resume)
-		if err != nil {
-			return false, err
-		}
-
-		pp, _, err := e.st.peerProject(s.ctx, s.peer, p.ID)
+		// ended. It is also all it is known to hold: what it applied
+		// beyond it may have been undone by a power loss before its
+		// commit, and is sent again.
+		err := e.st.resumeAcks(s.ctx, s.peer, p.ID, resume)
 		if err != nil {
 			return false, err
 		}
 
 		s.mu.Lock()
-		s.acks[p.ID] = pp.AckApplied
+		s.acks[p.ID] = resume
 		s.mu.Unlock()
 
 		return true, nil
@@ -520,8 +522,22 @@ func (s *session) announce() error {
 		return err //nolint:wrapcheck // already descriptive
 	}
 
+	// held: a folder's changes were left for a later round, so the
+	// cursor stays where it is.
+	held := false
+
 	for _, f := range folders {
 		if !s.remoteFolders[f.FolderID] || !s.listed(f.FolderID) {
+			continue
+		}
+
+		// Nothing is announced from a folder that is not there, as on
+		// an unmounted disk: its files cannot be served, and a peer
+		// that asked for one would not be told again once the disk is
+		// back. The changes wait until the folder returns.
+		if !pathsafe.FolderPresent(f.Path) {
+			held = true
+
 			continue
 		}
 
@@ -568,7 +584,9 @@ func (s *session) announce() error {
 		}
 	}
 
-	s.cursor = current
+	if !held {
+		s.cursor = current
+	}
 
 	return nil
 }
@@ -588,7 +606,8 @@ func (s *session) announceProject(f index.Folder, p index.Project, maxSeq int64)
 
 	// A project whose directory is gone was deleted as a whole. The
 	// receiver then moves its own to the trash in one piece, instead of
-	// file by file.
+	// file by file. The folder is there (the caller checks): on an
+	// unmounted disk every project would look gone.
 	_, statErr := os.Lstat(filepath.Join(f.Path, p.Name))
 	gone := errors.Is(statErr, fs.ErrNotExist)
 
@@ -641,6 +660,11 @@ func (s *session) announceProject(f index.Folder, p index.Project, maxSeq int64)
 			return err //nolint:wrapcheck // already descriptive
 		}
 
+		// This machine's own recent changes among what is sent, timed
+		// until the peer acknowledges them.
+		own := sentChanges{upTo: upTo}
+		recent := time.Now().Add(-reconcileWindow).UnixNano()
+
 		for _, en := range entries {
 			if gitLocal(en.Path, en.Kind) {
 				continue
@@ -653,6 +677,11 @@ func (s *session) announceProject(f index.Folder, p index.Project, maxSeq int64)
 			}
 
 			u.Entries = append(u.Entries, entryToProto(en))
+
+			if en.ModifiedBy == e.self && en.IndexedNS >= recent {
+				own.changes++
+				own.indexedSum += en.IndexedNS
+			}
 		}
 
 		lead, err := s.deletedGitDirs(p.ID, entries, last)
@@ -665,6 +694,12 @@ func (s *session) announceProject(f index.Folder, p index.Project, maxSeq int64)
 		err = s.waitWindow(p.ID, upTo)
 		if err != nil {
 			return err
+		}
+
+		if own.changes > 0 {
+			s.mu.Lock()
+			s.timed[p.ID] = append(s.timed[p.ID], own)
+			s.mu.Unlock()
 		}
 
 		err = s.send(&peerv1.SyncMessage{
@@ -877,7 +912,6 @@ func (s *session) onProgress(p *peerv1.Progress) error {
 	}
 
 	durable = min(durable, applied)
-	before := s.acks[id]
 	s.acks[id] = max(s.acks[id], applied)
 
 	o := s.outstanding[id]
@@ -898,13 +932,9 @@ func (s *session) onProgress(p *peerv1.Progress) error {
 		return err
 	}
 
-	// Only what this stream acknowledged since it opened: the first
-	// acknowledgement on a new stream covers what came before it.
-	if before > 0 {
-		err = s.noteReconciled(ref, before, applied)
-		if err != nil {
-			return err
-		}
+	err = s.noteReconciled(ref, applied)
+	if err != nil {
+		return err
 	}
 
 	if durable > 0 {

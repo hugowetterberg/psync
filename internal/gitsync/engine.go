@@ -15,6 +15,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -413,7 +414,8 @@ func checkKey(k RepoKey) error {
 // the parent folder must be a real directory: a symlink is never
 // followed, so a peer cannot point git at a directory outside the tree.
 // It returns errAbsent when the .git directory, or the project, does not
-// exist; the project's row ID is returned whenever the project is known.
+// exist in a parent folder that is there; the project's row ID is
+// returned whenever the project is known.
 func (e *Engine) resolve(ctx context.Context, k RepoKey) (repo, int64, error) {
 	err := checkKey(k)
 	if err != nil {
@@ -429,6 +431,13 @@ func (e *Engine) resolve(ctx context.Context, k RepoKey) (repo, int64, error) {
 		return repo{}, 0, fmt.Errorf("%w: project %s is not known here", errAbsent, k.Project)
 	}
 
+	// On an unmounted disk every repository looks deleted. Unavailable is
+	// not absent: what is known of the repository stands until the folder
+	// is back.
+	if !pathsafe.FolderPresent(folderPath) {
+		return repo{}, project, fmt.Errorf("parent folder %s is not available", folderPath)
+	}
+
 	dir := filepath.Join(folderPath, k.Project)
 
 	parts := append([]string{""}, strings.Split(k.GitDir, "/")...)
@@ -436,8 +445,12 @@ func (e *Engine) resolve(ctx context.Context, k RepoKey) (repo, int64, error) {
 		dir = filepath.Join(dir, c)
 
 		info, err := os.Lstat(dir)
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
 			return repo{}, project, fmt.Errorf("%w: %w", errAbsent, err)
+		}
+
+		if err != nil {
+			return repo{}, project, fmt.Errorf("inspect %s: %w", dir, err)
 		}
 
 		if !info.IsDir() {

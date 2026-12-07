@@ -15,10 +15,11 @@ import (
 // times its own changes ('out'), and reports the times to the peer, which
 // keeps them as how long its peers' changes take to reach it ('in'). A
 // sample stands for the changes one acknowledgement covered in one
-// project, with their mean. A range of more than reconcileMaxRange
-// changes acknowledged at once, as after a first scan, says nothing about
-// how quickly changes reconcile and is left out, and so is a change that
-// waited longer than reconcileWindow for a peer that was away.
+// project, with their mean. Only changes actually sent are counted. More
+// than reconcileMaxRange changes acknowledged at once, as after a first
+// scan, says nothing about how quickly changes reconcile and is left out,
+// and so is a change that waited longer than reconcileWindow for a peer
+// that was away.
 const (
 	reconcileWindow   = time.Hour
 	reconcileMaxRange = 2000
@@ -33,39 +34,43 @@ type reconcileSample struct {
 	latency time.Duration
 }
 
-// noteReconciled times the changes of a project the session's peer
-// acknowledged, between the sequence numbers it had acknowledged before
-// and now, and tells the peer.
-func (s *session) noteReconciled(ref projectRef, from, to int64) error {
+// sentChanges is this machine's own changes in one IndexUpdate: how many,
+// and the sum of their index times. Only what was sent is counted, so
+// what the update's range covers without sending it, such as the inside
+// of a repository or a large file waiting for its approval, is not.
+type sentChanges struct {
+	upTo       int64
+	changes    int64
+	indexedSum int64
+}
+
+// noteReconciled times this machine's changes in the IndexUpdates of a
+// project the session's peer has now acknowledged applying, up to
+// sequence number applied, and tells the peer. Only updates sent on this
+// stream are timed.
+func (s *session) noteReconciled(ref projectRef, applied int64) error {
 	e := s.e
 
-	if to <= from || to-from > reconcileMaxRange {
+	s.mu.Lock()
+
+	var n, sum int64
+
+	timed := s.timed[ref.Project.ID]
+	for len(timed) > 0 && timed[0].upTo <= applied {
+		n += timed[0].changes
+		sum += timed[0].indexedSum
+		timed = timed[1:]
+	}
+
+	s.timed[ref.Project.ID] = timed
+	s.mu.Unlock()
+
+	if n == 0 || n > reconcileMaxRange {
 		return nil
 	}
 
 	now := time.Now()
-
-	var n, sum int64
-
-	// Only changes made here: what this machine applied from a peer is
-	// announced on too, to the others, and is that peer's to time.
-	err := e.opts.DB.QueryRowContext(s.ctx, `
-SELECT count(*), coalesce(sum(? - x.indexed_ns), 0)
-FROM entry x
-JOIN entry_version v ON v.project = x.project AND v.path = x.path
-WHERE x.project = ? AND x.seq > ? AND x.seq <= ? AND x.indexed_ns >= ? AND x.indexed_ns <= ?
-  AND v.modified_by = ?`,
-		now.UnixNano(), ref.Project.ID, from, to,
-		now.Add(-reconcileWindow).UnixNano(), now.UnixNano(), e.self).Scan(&n, &sum)
-	if err != nil {
-		return fmt.Errorf("time acknowledged changes: %w", err)
-	}
-
-	if n == 0 {
-		return nil
-	}
-
-	mean := time.Duration(sum / n)
+	mean := time.Duration(now.UnixNano() - sum/n)
 
 	e.xfers.note(reconcileSample{
 		at: now, project: ref.Project.ID, peer: s.peer, changes: n, latency: mean,

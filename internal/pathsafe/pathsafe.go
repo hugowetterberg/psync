@@ -17,6 +17,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -43,6 +45,17 @@ var (
 // PsyncDir is the per-parent-folder directory psync keeps its temporary
 // files, conflict losers and trash in.
 const PsyncDir = ".psync"
+
+// FolderPresent reports whether the parent folder at parent holds its
+// .psync directory, the marker that the folder is really there. An
+// unmounted disk leaves an empty mount point, where every project looks
+// deleted; a path missing from a folder without the marker says nothing
+// about whether it was deleted.
+func FolderPresent(parent string) bool {
+	info, err := os.Lstat(filepath.Join(parent, PsyncDir))
+
+	return err == nil && info.IsDir()
+}
 
 // ReservedProjectNames cannot be project names: psync's own directory and
 // Syncthing's folder marker and versions directory.

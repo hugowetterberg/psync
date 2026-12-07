@@ -135,6 +135,11 @@ running `git init`, which would write a config file of its own, and fills
 it. In the same way a `.git` directory that was deleted here is not
 brought back by a peer that still has it: its tombstone decides.
 
+A repository counts as gone only when its `.git` directory is missing
+from a parent folder that is there, with its `.psync` directory. On an
+unmounted disk or a deleted parent folder it is unavailable instead:
+what is known of it, its base included, stands until the folder is back.
+
 ## Merging refs
 
 For every ref, and for every peer, the database keeps the value the two
