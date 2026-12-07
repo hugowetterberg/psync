@@ -52,8 +52,9 @@ directories:
   socket path is limited to 107 bytes.
 
 `go test ./internal/filesync -run '^$' -bench BenchmarkStatusLargeFolder`
-measures what the desktop app's polling costs the daemon:
-`GetSyncSummary` and `GetStatus` against two paired daemons sharing a
+measures what the desktop app's status calls cost the daemon:
+`GetSyncSummary`, which `WatchSyncSummary` repeats on every change, and
+`GetStatus` against two paired daemons sharing a
 folder of 151 projects and 100,000 files (`PSYNC_BENCH_FILES` scales it).
 Besides the time per call it reports `cpu-ms/op`, the CPU the whole
 process spent per call, which counts the work a call sets off in the

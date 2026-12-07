@@ -6,13 +6,14 @@ import (
 	"slices"
 	"time"
 
+	"connectrpc.com/connect"
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 	"google.golang.org/protobuf/proto"
 )
 
-// DefaultPollInterval is how often the tray asks the daemon for its sync
-// summary. The summary is cheap, so the tray is never more than this far
-// behind.
+// DefaultPollInterval is how long the tray waits before trying the daemon
+// again when it is down or its stream ended, and how often it asks a
+// daemon too old to push its sync summary.
 const DefaultPollInterval = 2 * time.Second
 
 // TrayState is what the tray icon shows.
@@ -147,9 +148,11 @@ func plural(n int, one, many string) string {
 	return fmt.Sprintf("%d %s", n, many)
 }
 
-// Monitor polls the local daemon's sync summary and reports every change
-// of the tray. It keeps polling while the daemon is down, so the tray
-// recovers when it starts.
+// Monitor follows the local daemon's sync summary and reports every
+// change of the tray. The daemon pushes each change on a stream, so an
+// idle tray costs nothing; a daemon too old for that is polled instead.
+// While the daemon is down the monitor tries again every interval, so the
+// tray recovers when it starts.
 type Monitor struct {
 	session  *Session
 	interval time.Duration
@@ -173,34 +176,59 @@ func (m *Monitor) Poll(ctx context.Context) Tray {
 	return TrayOf(m.session.Summary(ctx))
 }
 
-// Run polls until ctx ends, calling changed with the first tray and with
-// every tray that differs from the one before.
+// Run follows the daemon until ctx ends, calling changed with the first
+// tray and with every tray that differs from the one before.
 func (m *Monitor) Run(ctx context.Context, changed func(Tray)) {
 	var (
 		last  Tray
 		first = true
 	)
 
-	tick := time.NewTicker(m.interval)
-	defer tick.Stop()
-
-	for {
-		t := m.Poll(ctx)
-		if ctx.Err() != nil {
-			return
-		}
-
+	report := func(t Tray) {
 		if first || !t.Equal(last) {
 			changed(t)
 		}
 
 		first = false
 		last = t
+	}
+
+	stream := true
+
+	for ctx.Err() == nil {
+		if stream {
+			err := m.session.WatchSummary(ctx, func(sum *localv1.GetSyncSummaryResponse) {
+				report(TrayOf(sum, nil))
+			})
+			if ctx.Err() != nil {
+				return
+			}
+
+			if connect.CodeOf(err) == connect.CodeUnimplemented {
+				stream = false
+
+				continue
+			}
+
+			// The daemon is down, stopping, or went away: ask it once,
+			// which says which, and try the stream again in a while.
+			report(m.Poll(ctx))
+			if ctx.Err() != nil {
+				return
+			}
+		} else {
+			t := m.Poll(ctx)
+			if ctx.Err() != nil {
+				return
+			}
+
+			report(t)
+		}
 
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick.C:
+		case <-time.After(m.interval):
 		}
 	}
 }

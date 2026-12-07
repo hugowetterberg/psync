@@ -18,9 +18,19 @@ service StatusService {
   // desktop app's tray icon. It is cheap enough to call every few
   // seconds: unlike GetStatus it does not look for stale locks.
   rpc GetSyncSummary(GetSyncSummaryRequest) returns (GetSyncSummaryResponse);
+  // WatchSyncSummary sends the sync summary at once, and again whenever
+  // it changes, until the caller hangs up. The daemon works it out only
+  // when something it is made from may have changed, at most once a
+  // second, so a tray follows the state without polling.
+  rpc WatchSyncSummary(WatchSyncSummaryRequest) returns (stream WatchSyncSummaryResponse);
 }
 
-message GetStatusRequest {}
+message GetStatusRequest {
+  // Leave out the search for stale git locks. It walks every project's
+  // .git directory, and is most of what the call costs on a machine with
+  // many repositories.
+  bool skip_stale_locks = 1;
+}
 
 message GetStatusResponse {
   // This machine's fingerprint and name.
@@ -234,4 +244,10 @@ message GetSyncSummaryResponse {
   // They take no part in sync until it is done; the state is syncing
   // while there are any.
   int32 first_scan_folders = 11;
+}
+
+message WatchSyncSummaryRequest {}
+
+message WatchSyncSummaryResponse {
+  GetSyncSummaryResponse summary = 1;
 }

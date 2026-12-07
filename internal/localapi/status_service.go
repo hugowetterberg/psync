@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -15,6 +17,7 @@ import (
 	"github.com/hugowetterberg/psync/internal/peering"
 	"github.com/hugowetterberg/psync/internal/rules"
 	"github.com/hugowetterberg/psync/internal/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -26,7 +29,28 @@ type StatusService struct {
 	peers   *peering.Service
 	peer    *PeerService
 	rules   *rules.Store
+	changes ChangeSource
+
+	stopOnce sync.Once
+	stopping chan struct{}
 }
+
+// ChangeSource returns channels of which at least one is closed when the
+// sync summary may have changed. WatchSyncSummary waits on them.
+type ChangeSource func() []<-chan struct{}
+
+// How WatchSyncSummary paces itself: it waits watchSettle after a change
+// for the rest of a burst, works the summary out at most once every
+// watchMinInterval, and at least once every watchFallback, for what no
+// change source covers, such as a disk going away. Working the summary
+// out costs a few milliseconds of CPU on a folder of 100,000 files, so
+// while sync is busy this is at most about 1% of a core, and nothing
+// while it is idle.
+const (
+	watchSettle      = 150 * time.Millisecond
+	watchMinInterval = 500 * time.Millisecond
+	watchFallback    = 30 * time.Second
+)
 
 var _ localv1connect.StatusServiceHandler = (*StatusService)(nil)
 
@@ -37,15 +61,20 @@ func NewStatusService(
 ) *StatusService {
 	return &StatusService{
 		info: info, status: collector, history: hist, peers: peers,
-		peer: NewPeerService(peers), rules: ruleStore,
+		peer: NewPeerService(peers), rules: ruleStore, stopping: make(chan struct{}),
 	}
 }
 
 // GetStatus implements localv1connect.StatusServiceHandler.
 func (s *StatusService) GetStatus(
-	ctx context.Context, _ *localv1.GetStatusRequest,
+	ctx context.Context, req *localv1.GetStatusRequest,
 ) (*localv1.GetStatusResponse, error) {
-	rep, err := s.status.Collect(ctx)
+	collect := s.status.Collect
+	if req.GetSkipStaleLocks() {
+		collect = s.status.CollectQuick
+	}
+
+	rep, err := collect(ctx)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -265,6 +294,118 @@ func (s *StatusService) GetSyncSummary(
 	}
 
 	return summarize(rep, len(pending), s.peers.Protocols()), nil
+}
+
+// SetChanges gives the service what tells it the sync summary may have
+// changed. Without it, WatchSyncSummary works the summary out every
+// watchFallback.
+func (s *StatusService) SetChanges(src ChangeSource) {
+	s.changes = src
+}
+
+// StopWatches ends every WatchSyncSummary stream, and any started later
+// at once, so that the server they run on can shut down.
+func (s *StatusService) StopWatches() {
+	s.stopOnce.Do(func() { close(s.stopping) })
+}
+
+// WatchSyncSummary implements localv1connect.StatusServiceHandler.
+func (s *StatusService) WatchSyncSummary(
+	ctx context.Context, _ *localv1.WatchSyncSummaryRequest,
+	stream *connect.ServerStream[localv1.WatchSyncSummaryResponse],
+) error {
+	var (
+		last *localv1.GetSyncSummaryResponse
+		at   time.Time
+	)
+
+	for {
+		// Taken before the summary is worked out, so that a change
+		// while it is is not missed.
+		changed := []<-chan struct{}{s.stopping}
+		if s.changes != nil {
+			changed = append(changed, s.changes()...)
+		}
+
+		select {
+		case <-s.stopping:
+			return nil
+		default:
+		}
+
+		if wait := watchMinInterval - time.Since(at); !at.IsZero() && wait > 0 {
+			err := sleep(ctx, wait)
+			if err != nil {
+				return connect.NewError(connect.CodeCanceled, err)
+			}
+		}
+
+		at = time.Now()
+
+		sum, err := s.GetSyncSummary(ctx, &localv1.GetSyncSummaryRequest{})
+		if err != nil {
+			if ctx.Err() != nil {
+				return connect.NewError(connect.CodeCanceled, ctx.Err())
+			}
+
+			return err
+		}
+
+		if last == nil || !proto.Equal(sum, last) {
+			err := stream.Send(&localv1.WatchSyncSummaryResponse{Summary: sum})
+			if err != nil {
+				return err //nolint:wrapcheck // the stream's own error
+			}
+
+			last = sum
+		}
+
+		err = waitAny(ctx, watchFallback, changed)
+		if err != nil {
+			return connect.NewError(connect.CodeCanceled, err)
+		}
+
+		// Let the rest of a burst of changes arrive.
+		err = sleep(ctx, watchSettle)
+		if err != nil {
+			return connect.NewError(connect.CodeCanceled, err)
+		}
+	}
+}
+
+// waitAny waits until one of chans is closed, max has passed, or ctx
+// ends; only the last is an error.
+func waitAny(ctx context.Context, maxWait time.Duration, chans []<-chan struct{}) error {
+	timer := time.NewTimer(maxWait)
+	defer timer.Stop()
+
+	cases := make([]reflect.SelectCase, 0, len(chans)+2)
+	cases = append(cases,
+		reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(ctx.Done())},
+		reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(timer.C)})
+
+	for _, c := range chans {
+		cases = append(cases, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(c)})
+	}
+
+	chosen, _, _ := reflect.Select(cases)
+	if chosen == 0 {
+		return ctx.Err()
+	}
+
+	return nil
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
+	defer t.Stop()
+
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 func summarize(rep *status.Report, pendingLarge int, ours peering.ProtocolRange) *localv1.GetSyncSummaryResponse {

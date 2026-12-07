@@ -362,10 +362,12 @@ type Status struct {
 	StaleLocks []*localv1.StaleLock
 }
 
-// Status gathers the target's status, with its demoted directories and
-// stale locks picked out.
-func (s *Session) Status(ctx context.Context) (*Status, error) {
-	res, err := s.c.Status.GetStatus(ctx, &localv1.GetStatusRequest{})
+// Status gathers the target's status, with its demoted directories and,
+// when locks is set, its stale locks picked out. Looking for stale locks
+// walks every project's .git directory, which is most of what the call
+// costs, so it is left out unless asked for.
+func (s *Session) Status(ctx context.Context, locks bool) (*Status, error) {
+	res, err := s.c.Status.GetStatus(ctx, &localv1.GetStatusRequest{SkipStaleLocks: !locks})
 	if err != nil {
 		return nil, fmt.Errorf("get status: %w", err)
 	}
@@ -396,6 +398,32 @@ func (s *Session) Summary(ctx context.Context) (*localv1.GetSyncSummaryResponse,
 	return res, nil
 }
 
+// WatchSummary calls fn with the target's sync summary, and again each
+// time it changes, until ctx ends or the stream fails; it always returns
+// an error. A daemon too old to stream answers with
+// connect.CodeUnimplemented.
+func (s *Session) WatchSummary(ctx context.Context, fn func(*localv1.GetSyncSummaryResponse)) error {
+	stream, err := s.c.Status.WatchSyncSummary(ctx, &localv1.WatchSyncSummaryRequest{})
+	if err != nil {
+		return fmt.Errorf("watch sync summary: %w", err)
+	}
+
+	defer func() { _ = stream.Close() }()
+
+	for stream.Receive() {
+		fn(stream.Msg().GetSummary())
+	}
+
+	err = stream.Err()
+	if err != nil {
+		return fmt.Errorf("watch sync summary: %w", err)
+	}
+
+	return errStreamEnded
+}
+
+var errStreamEnded = errors.New("the sync summary stream ended")
+
 // --- Targets: headless peers -------------------------------------------
 
 // TargetInfo is a machine the app can manage.
@@ -410,7 +438,7 @@ type TargetInfo struct {
 // Targets lists this machine and its paired peers. Whether a peer
 // granted this machine admin is known only by trying (Session.Info).
 func (b *Backend) Targets(ctx context.Context) ([]TargetInfo, error) {
-	st, err := b.Session(Local).c.Status.GetStatus(ctx, &localv1.GetStatusRequest{})
+	st, err := b.Session(Local).c.Status.GetStatus(ctx, &localv1.GetStatusRequest{SkipStaleLocks: true})
 	if err != nil {
 		return nil, fmt.Errorf("get status: %w", err)
 	}

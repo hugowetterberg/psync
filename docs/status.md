@@ -44,14 +44,31 @@ it is syncing while a connected peer is behind with a project it shares,
 a first scan on either side included, or while a first scan of a parent
 folder runs on this machine (`first_scan_folders`).
 
-Both are polled, the summary every two seconds by the tray, so neither
-may cost per project: the collector reads the sync state of a folder's
-projects in a fixed number of queries (`filesync.Engine.FolderSyncStatus`),
-however many projects there are. Unlike `Engine.SyncStatus`, which
-`WaitInSync` uses, it only reads: it neither stamps local changes nor wakes
-the sync streams, which the engine does by itself within its poll
-interval. On a folder of 150 projects and 100,000 files a summary costs
-the daemon a few milliseconds (`BenchmarkStatusLargeFolder`).
+`StatusService.WatchSyncSummary` streams the summary instead: it sends it
+at once and again whenever it changes, and the tray follows it rather
+than polling. The daemon works the summary out again only when something
+it is made from may have changed, as `filesync.Engine.Changed`,
+`rules.Store.Changed` and `peering.Store.Changed` report: the index or a
+peer's progress, a rule, a peer row. It waits 150 ms for the rest of a
+burst, works it out at most every 500 ms, and at least every 30 s for what
+no signal covers, such as a disk going away. So an idle tray costs
+nothing, and a change shows within about half a second. A daemon that
+stops ends the streams first, since `http.Server.Shutdown` would otherwise
+wait for them. A tray talking to a daemon too old to stream polls
+`GetSyncSummary` every two seconds.
+
+Neither call may cost per project: the collector reads the sync state of a
+folder's projects in a fixed number of queries
+(`filesync.Engine.FolderSyncStatus`), however many projects there are.
+Unlike `Engine.SyncStatus`, which `WaitInSync` uses, it only reads: it
+neither stamps local changes nor wakes the sync streams, which the engine
+does by itself within its poll interval. On a folder of 150 projects and
+100,000 files a summary costs the daemon a few milliseconds
+(`BenchmarkStatusLargeFolder`).
+
+The search for stale locks is what makes `GetStatus` expensive on a real
+machine: it walks the `.git` directory of every project, some 75 ms for
+170 repositories. `skip_stale_locks` leaves it out.
 
 ## `psync history <folder> <project> [path]`
 

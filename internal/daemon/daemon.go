@@ -466,6 +466,9 @@ func (d *Daemon) listen(ctx context.Context) error {
 	statusSvc := localapi.NewStatusService(d.info,
 		status.New(d.index, d.activity, d.sync, d.peers, d.statusOpts),
 		history.NewStore(d.db), d.peers, d.rules)
+	statusSvc.SetChanges(func() []<-chan struct{} {
+		return []<-chan struct{}{d.sync.Changed(), d.rules.Changed(), d.peers.Store().Changed()}
+	})
 	d.folders = localapi.NewFolderService(d.index, d.scanner, d.activity, d.sync, d.logger)
 	adminSvc := localapi.NewAdminService(d.peers, d.audit)
 	conflictSvc := localapi.NewConflictService(d.sync, d.index)
@@ -502,6 +505,10 @@ func (d *Daemon) listen(ctx context.Context) error {
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          slog.NewLogLogger(d.logger.Handler(), slog.LevelWarn),
 	}
+
+	// Shutdown waits for every request, and a watch never ends by
+	// itself.
+	d.server.RegisterOnShutdown(statusSvc.StopWatches)
 
 	return nil
 }

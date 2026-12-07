@@ -79,7 +79,7 @@ func newOverviewView(u *UI) *overviewView {
 func (v *overviewView) tab() *container.TabItem { return v.item }
 
 func (v *overviewView) load(ctx context.Context, s *app.Session) (func(), error) {
-	st, err := s.Status(ctx)
+	st, err := s.Status(ctx, true)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // described by app.Describe
 	}

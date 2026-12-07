@@ -451,7 +451,7 @@ func TestDemotedAndStaleLocks(t *testing.T) {
 		var st *app.Status
 
 		eventually(t, "the demoted directory is shown", func() bool {
-			st, err = m.session.Status(ctx)
+			st, err = m.session.Status(ctx, true)
 			must(t, err)
 
 			for _, d := range st.Demoted {

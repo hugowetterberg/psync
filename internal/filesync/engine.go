@@ -147,6 +147,8 @@ type Engine struct {
 	// progress is closed and replaced whenever a peer acknowledges
 	// something or a stream opens or closes.
 	progress chan struct{}
+	// changed is closed and replaced on progress and on Notify.
+	changed chan struct{}
 }
 
 type appliedKey struct {
@@ -215,6 +217,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		redialed:   make(map[string]time.Time),
 		applied:    make(map[appliedKey]treefs.Stat),
 		progress:   make(chan struct{}),
+		changed:    make(chan struct{}),
 	}
 
 	// Not derived from ctx: the engine lives until Close.
@@ -376,6 +379,7 @@ func (e *Engine) progressed() {
 	e.mu.Lock()
 	close(e.progress)
 	e.progress = make(chan struct{})
+	e.changedLocked()
 	e.mu.Unlock()
 }
 
@@ -392,6 +396,34 @@ func (e *Engine) Notify() {
 		default:
 		}
 	}
+
+	// The index changed, so may the sync state.
+	e.changedLocked()
+}
+
+// Changed returns a channel that is closed at the next change that may
+// move the sync state: the index changed, a peer acknowledged something,
+// or a stream opened or closed. It is apart from what WaitInSync waits
+// on, which wakes only on progress.
+func (e *Engine) Changed() <-chan struct{} {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	return e.changed
+}
+
+// signalChanged wakes whoever waits on Changed.
+func (e *Engine) signalChanged() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	e.changedLocked()
+}
+
+// changedLocked wakes whoever waits on Changed. e.mu must be held.
+func (e *Engine) changedLocked() {
+	close(e.changed)
+	e.changed = make(chan struct{})
 }
 
 // Wake makes the engine dial peers it has no stream with now, rather than

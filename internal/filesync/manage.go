@@ -814,6 +814,9 @@ func (e *Engine) conflict(ctx context.Context, id string) (Conflict, index.Folde
 // ResolveConflict resolves a conflict. For KeepBoth it returns the path,
 // within the project, the loser was written to.
 func (e *Engine) ResolveConflict(ctx context.Context, id string, how Resolution) (string, error) {
+	// Whatever came of it, whoever reports the conflicts looks again.
+	defer e.signalChanged()
+
 	c, f, err := e.conflict(ctx, id)
 	if err != nil {
 		return "", err

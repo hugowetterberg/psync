@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -108,11 +109,41 @@ func (p Peer) DialOrder() []string {
 // Store keeps peers in the state database.
 type Store struct {
 	db *sql.DB
+
+	mu sync.Mutex
+	// changed is closed at the next write; nil until someone waits.
+	changed chan struct{}
 }
 
 // NewStore creates a store on db, which must be migrated.
 func NewStore(db *sql.DB) *Store {
 	return &Store{db: db}
+}
+
+// Changed returns a channel that is closed at the next write to a peer:
+// approving, accepting or forgetting one, a pairing request or response,
+// or a contact. Whoever reports the peers' state waits on it instead of
+// polling.
+func (s *Store) Changed() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.changed == nil {
+		s.changed = make(chan struct{})
+	}
+
+	return s.changed
+}
+
+// written wakes everyone waiting on Changed.
+func (s *Store) written() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.changed != nil {
+		close(s.changed)
+		s.changed = nil
+	}
 }
 
 const peerColumns = `id, name, approved, approved_by_peer, requested_at,
@@ -331,6 +362,8 @@ WHERE (CASE peer_address.source
 // Approve stores the peer as approved on this machine, creating it if
 // necessary, with addresses the user added.
 func (s *Store) Approve(ctx context.Context, id string, addrs []string, now time.Time) error {
+	defer s.written()
+
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
 INSERT INTO peer(id, approved, requested_at, approved_at) VALUES (?, 1, ?, ?)
@@ -349,6 +382,8 @@ ON CONFLICT (id) DO UPDATE SET
 // Accept approves a pending request. It fails with ErrUnknownPeer if
 // there is no such peer.
 func (s *Store) Accept(ctx context.Context, id string, now time.Time) error {
+	defer s.written()
+
 	res, err := s.db.ExecContext(ctx, `
 UPDATE peer SET approved = 1, approved_at = coalesce(approved_at, ?)
 WHERE id = ?`, now.UnixNano(), id)
@@ -370,6 +405,8 @@ WHERE id = ?`, now.UnixNano(), id)
 
 // Forget removes a peer and its addresses.
 func (s *Store) Forget(ctx context.Context, id string) error {
+	defer s.written()
+
 	res, err := s.db.ExecContext(ctx, `DELETE FROM peer WHERE id = ?`, id)
 	if err != nil {
 		return fmt.Errorf("forget peer: %w", err)
@@ -407,6 +444,8 @@ func (s *Store) RecordRequest(
 	ctx context.Context, req PairingRequest, maxPending int,
 	expiry time.Duration, now time.Time,
 ) (approved bool, err error) {
+	defer s.written()
+
 	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx,
 			`DELETE FROM peer WHERE approved = 0 AND requested_at < ?`,
@@ -499,6 +538,8 @@ type Contact struct {
 // is only exchanged between machines that approved each other, so it
 // marks the peer as paired.
 func (s *Store) RecordContact(ctx context.Context, id string, c Contact, now time.Time) error {
+	defer s.written()
+
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
 UPDATE peer SET name = ?, approved_by_peer = 1, last_seen = ?,
@@ -572,6 +613,8 @@ func (s *Store) RecordPairingResponse(
 	ctx context.Context, id, name string, protocols ProtocolRange,
 	approvedByPeer bool, dialed string, now time.Time,
 ) error {
+	defer s.written()
+
 	_, err := s.db.ExecContext(ctx, `
 UPDATE peer SET name = ?, protocol_min = ?, protocol_max = ?,
        approved_by_peer = ?, last_seen = ?, last_address = ?, last_error = ''

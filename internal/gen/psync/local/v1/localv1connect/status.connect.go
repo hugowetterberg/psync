@@ -41,6 +41,9 @@ const (
 	// StatusServiceGetSyncSummaryProcedure is the fully-qualified name of the StatusService's
 	// GetSyncSummary RPC.
 	StatusServiceGetSyncSummaryProcedure = "/psync.local.v1.StatusService/GetSyncSummary"
+	// StatusServiceWatchSyncSummaryProcedure is the fully-qualified name of the StatusService's
+	// WatchSyncSummary RPC.
+	StatusServiceWatchSyncSummaryProcedure = "/psync.local.v1.StatusService/WatchSyncSummary"
 )
 
 // StatusServiceClient is a client for the psync.local.v1.StatusService service.
@@ -55,6 +58,11 @@ type StatusServiceClient interface {
 	// desktop app's tray icon. It is cheap enough to call every few
 	// seconds: unlike GetStatus it does not look for stale locks.
 	GetSyncSummary(context.Context, *v1.GetSyncSummaryRequest) (*v1.GetSyncSummaryResponse, error)
+	// WatchSyncSummary sends the sync summary at once, and again whenever
+	// it changes, until the caller hangs up. The daemon works it out only
+	// when something it is made from may have changed, at most once a
+	// second, so a tray follows the state without polling.
+	WatchSyncSummary(context.Context, *v1.WatchSyncSummaryRequest) (*connect.ServerStreamForClient[v1.WatchSyncSummaryResponse], error)
 }
 
 // NewStatusServiceClient constructs a client for the psync.local.v1.StatusService service. By
@@ -86,14 +94,21 @@ func NewStatusServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(statusServiceMethods.ByName("GetSyncSummary")),
 			connect.WithClientOptions(opts...),
 		),
+		watchSyncSummary: connect.NewClient[v1.WatchSyncSummaryRequest, v1.WatchSyncSummaryResponse](
+			httpClient,
+			baseURL+StatusServiceWatchSyncSummaryProcedure,
+			connect.WithSchema(statusServiceMethods.ByName("WatchSyncSummary")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // statusServiceClient implements StatusServiceClient.
 type statusServiceClient struct {
-	getStatus      *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
-	listHistory    *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
-	getSyncSummary *connect.Client[v1.GetSyncSummaryRequest, v1.GetSyncSummaryResponse]
+	getStatus        *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
+	listHistory      *connect.Client[v1.ListHistoryRequest, v1.ListHistoryResponse]
+	getSyncSummary   *connect.Client[v1.GetSyncSummaryRequest, v1.GetSyncSummaryResponse]
+	watchSyncSummary *connect.Client[v1.WatchSyncSummaryRequest, v1.WatchSyncSummaryResponse]
 }
 
 // GetStatus calls psync.local.v1.StatusService.GetStatus.
@@ -123,6 +138,11 @@ func (c *statusServiceClient) GetSyncSummary(ctx context.Context, req *v1.GetSyn
 	return nil, err
 }
 
+// WatchSyncSummary calls psync.local.v1.StatusService.WatchSyncSummary.
+func (c *statusServiceClient) WatchSyncSummary(ctx context.Context, req *v1.WatchSyncSummaryRequest) (*connect.ServerStreamForClient[v1.WatchSyncSummaryResponse], error) {
+	return c.watchSyncSummary.CallServerStream(ctx, connect.NewRequest(req))
+}
+
 // StatusServiceHandler is an implementation of the psync.local.v1.StatusService service.
 type StatusServiceHandler interface {
 	// GetStatus describes this machine, its peers, its parent folders and
@@ -135,6 +155,11 @@ type StatusServiceHandler interface {
 	// desktop app's tray icon. It is cheap enough to call every few
 	// seconds: unlike GetStatus it does not look for stale locks.
 	GetSyncSummary(context.Context, *v1.GetSyncSummaryRequest) (*v1.GetSyncSummaryResponse, error)
+	// WatchSyncSummary sends the sync summary at once, and again whenever
+	// it changes, until the caller hangs up. The daemon works it out only
+	// when something it is made from may have changed, at most once a
+	// second, so a tray follows the state without polling.
+	WatchSyncSummary(context.Context, *v1.WatchSyncSummaryRequest, *connect.ServerStream[v1.WatchSyncSummaryResponse]) error
 }
 
 // NewStatusServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -162,6 +187,12 @@ func NewStatusServiceHandler(svc StatusServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(statusServiceMethods.ByName("GetSyncSummary")),
 		connect.WithHandlerOptions(opts...),
 	)
+	statusServiceWatchSyncSummaryHandler := connect.NewServerStreamHandlerSimple(
+		StatusServiceWatchSyncSummaryProcedure,
+		svc.WatchSyncSummary,
+		connect.WithSchema(statusServiceMethods.ByName("WatchSyncSummary")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/psync.local.v1.StatusService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case StatusServiceGetStatusProcedure:
@@ -170,6 +201,8 @@ func NewStatusServiceHandler(svc StatusServiceHandler, opts ...connect.HandlerOp
 			statusServiceListHistoryHandler.ServeHTTP(w, r)
 		case StatusServiceGetSyncSummaryProcedure:
 			statusServiceGetSyncSummaryHandler.ServeHTTP(w, r)
+		case StatusServiceWatchSyncSummaryProcedure:
+			statusServiceWatchSyncSummaryHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -189,4 +222,8 @@ func (UnimplementedStatusServiceHandler) ListHistory(context.Context, *v1.ListHi
 
 func (UnimplementedStatusServiceHandler) GetSyncSummary(context.Context, *v1.GetSyncSummaryRequest) (*v1.GetSyncSummaryResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psync.local.v1.StatusService.GetSyncSummary is not implemented"))
+}
+
+func (UnimplementedStatusServiceHandler) WatchSyncSummary(context.Context, *v1.WatchSyncSummaryRequest, *connect.ServerStream[v1.WatchSyncSummaryResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("psync.local.v1.StatusService.WatchSyncSummary is not implemented"))
 }
