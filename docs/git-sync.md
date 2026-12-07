@@ -216,6 +216,10 @@ is not exposed by any command.
   is detected by its `reftable` directory, logged, listed by
   `Engine.Unsupported`, announced to peers as unsupported, and left
   alone. Its config, hooks and info still travel as files.
+- **Paused projects.** The repositories of a project this machine paused
+  are announced as unsupported, with the reason `paused`, and a peer's
+  state of them is not merged until the project resumes. Pausing or
+  resuming makes the engine read them again at once (`ProjectChanged`).
 - **Linked worktrees and submodules.** Their `.git` is a file, and
   `.git/worktrees` and `.git/modules` are local.
 - **Repositories with different object formats** on the two sides are not

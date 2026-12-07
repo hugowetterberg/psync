@@ -82,7 +82,9 @@ on the machine itself.
   polled instead of watched, and its open conflicts; its rules, with the
   large files waiting for an approval above them (Approve, Ignore, or
   Approve a pattern…); and what peers deleted or overwrote in it, with
-  Restore. Its menu opts out, which moves the machine's copy to the trash
+  Restore. Its menu pauses the project, which keeps the copy but stops
+  syncing it on this machine, or resumes it; a paused project's dot has
+  a grey ring. The menu also opts out, which moves the machine's copy to the trash
   after a click in a dialog saying so, or opts in again, restoring the
   copy from the trash within 30 days.
 - **Conflicts** lists unresolved conflicts, or all of them, each with both

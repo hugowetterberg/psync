@@ -33,6 +33,9 @@ const (
 	ProjectState_PROJECT_STATE_OPTED_OUT ProjectState = 4
 	// Known to the index, not yet seen by the activity manager.
 	ProjectState_PROJECT_STATE_UNKNOWN ProjectState = 5
+	// This machine paused the project: it keeps its copy, but sends and
+	// takes no changes for it.
+	ProjectState_PROJECT_STATE_PAUSED ProjectState = 6
 )
 
 // Enum value maps for ProjectState.
@@ -44,6 +47,7 @@ var (
 		3: "PROJECT_STATE_DORMANT",
 		4: "PROJECT_STATE_OPTED_OUT",
 		5: "PROJECT_STATE_UNKNOWN",
+		6: "PROJECT_STATE_PAUSED",
 	}
 	ProjectState_value = map[string]int32{
 		"PROJECT_STATE_UNSPECIFIED": 0,
@@ -52,6 +56,7 @@ var (
 		"PROJECT_STATE_DORMANT":     3,
 		"PROJECT_STATE_OPTED_OUT":   4,
 		"PROJECT_STATE_UNKNOWN":     5,
+		"PROJECT_STATE_PAUSED":      6,
 	}
 )
 
@@ -100,6 +105,9 @@ const (
 	ProjectPeerState_PROJECT_PEER_STATE_SYNCING ProjectPeerState = 4
 	// The peer has every local version of the project in place.
 	ProjectPeerState_PROJECT_PEER_STATE_IN_SYNC ProjectPeerState = 5
+	// Connected, but the peer paused the project: it keeps its copy and
+	// catches up when it resumes. shares is false.
+	ProjectPeerState_PROJECT_PEER_STATE_PAUSED ProjectPeerState = 6
 )
 
 // Enum value maps for ProjectPeerState.
@@ -111,6 +119,7 @@ var (
 		3: "PROJECT_PEER_STATE_FIRST_SCAN",
 		4: "PROJECT_PEER_STATE_SYNCING",
 		5: "PROJECT_PEER_STATE_IN_SYNC",
+		6: "PROJECT_PEER_STATE_PAUSED",
 	}
 	ProjectPeerState_value = map[string]int32{
 		"PROJECT_PEER_STATE_UNSPECIFIED": 0,
@@ -119,6 +128,7 @@ var (
 		"PROJECT_PEER_STATE_FIRST_SCAN":  3,
 		"PROJECT_PEER_STATE_SYNCING":     4,
 		"PROJECT_PEER_STATE_IN_SYNC":     5,
+		"PROJECT_PEER_STATE_PAUSED":      6,
 	}
 )
 
@@ -847,7 +857,9 @@ type ProjectPeer struct {
 	// plus the states they cannot tell apart, such as a first scan. A UI
 	// should show this rather than derive a state from the booleans. It is
 	// unspecified from a daemon that predates it.
-	State         ProjectPeerState `protobuf:"varint,6,opt,name=state,proto3,enum=psync.local.v1.ProjectPeerState" json:"state,omitempty"`
+	State ProjectPeerState `protobuf:"varint,6,opt,name=state,proto3,enum=psync.local.v1.ProjectPeerState" json:"state,omitempty"`
+	// The connected peer paused the project.
+	Paused        bool `protobuf:"varint,7,opt,name=paused,proto3" json:"paused,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -922,6 +934,13 @@ func (x *ProjectPeer) GetState() ProjectPeerState {
 		return x.State
 	}
 	return ProjectPeerState_PROJECT_PEER_STATE_UNSPECIFIED
+}
+
+func (x *ProjectPeer) GetPaused() bool {
+	if x != nil {
+		return x.Paused
+	}
+	return false
 }
 
 type ConflictStatus struct {
@@ -2341,14 +2360,15 @@ const file_psync_local_v1_status_proto_rawDesc = "" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x12\n" +
 	"\x04rule\x18\x03 \x01(\tR\x04rule\x12\x1d\n" +
 	"\n" +
-	"data_files\x18\x04 \x01(\x05R\tdataFiles\"\xb8\x01\n" +
+	"data_files\x18\x04 \x01(\x05R\tdataFiles\"\xd0\x01\n" +
 	"\vProjectPeer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1c\n" +
 	"\tconnected\x18\x03 \x01(\bR\tconnected\x12\x16\n" +
 	"\x06shares\x18\x04 \x01(\bR\x06shares\x12\x17\n" +
 	"\ain_sync\x18\x05 \x01(\bR\x06inSync\x126\n" +
-	"\x05state\x18\x06 \x01(\x0e2 .psync.local.v1.ProjectPeerStateR\x05state\"\xcb\x02\n" +
+	"\x05state\x18\x06 \x01(\x0e2 .psync.local.v1.ProjectPeerStateR\x05state\x12\x16\n" +
+	"\x06paused\x18\a \x01(\bR\x06paused\"\xcb\x02\n" +
 	"\x0eConflictStatus\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1b\n" +
 	"\tfolder_id\x18\x02 \x01(\tR\bfolderId\x12\x18\n" +
@@ -2455,21 +2475,23 @@ const file_psync_local_v1_status_proto_rawDesc = "" +
 	"\x05bytes\x18\x06 \x01(\x03R\x05bytes\x12*\n" +
 	"\x02at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x02at\"O\n" +
 	"\x15ListTransfersResponse\x126\n" +
-	"\ttransfers\x18\x01 \x03(\v2\x18.psync.local.v1.TransferR\ttransfers*\xb6\x01\n" +
+	"\ttransfers\x18\x01 \x03(\v2\x18.psync.local.v1.TransferR\ttransfers*\xd0\x01\n" +
 	"\fProjectState\x12\x1d\n" +
 	"\x19PROJECT_STATE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14PROJECT_STATE_ACTIVE\x10\x01\x12\x1a\n" +
 	"\x16PROJECT_STATE_INACTIVE\x10\x02\x12\x19\n" +
 	"\x15PROJECT_STATE_DORMANT\x10\x03\x12\x1b\n" +
 	"\x17PROJECT_STATE_OPTED_OUT\x10\x04\x12\x19\n" +
-	"\x15PROJECT_STATE_UNKNOWN\x10\x05*\xdd\x01\n" +
+	"\x15PROJECT_STATE_UNKNOWN\x10\x05\x12\x18\n" +
+	"\x14PROJECT_STATE_PAUSED\x10\x06*\xfc\x01\n" +
 	"\x10ProjectPeerState\x12\"\n" +
 	"\x1ePROJECT_PEER_STATE_UNSPECIFIED\x10\x00\x12\x1e\n" +
 	"\x1aPROJECT_PEER_STATE_OFFLINE\x10\x01\x12\"\n" +
 	"\x1ePROJECT_PEER_STATE_NOT_SHARING\x10\x02\x12!\n" +
 	"\x1dPROJECT_PEER_STATE_FIRST_SCAN\x10\x03\x12\x1e\n" +
 	"\x1aPROJECT_PEER_STATE_SYNCING\x10\x04\x12\x1e\n" +
-	"\x1aPROJECT_PEER_STATE_IN_SYNC\x10\x05*g\n" +
+	"\x1aPROJECT_PEER_STATE_IN_SYNC\x10\x05\x12\x1d\n" +
+	"\x19PROJECT_PEER_STATE_PAUSED\x10\x06*g\n" +
 	"\bChangeOp\x12\x19\n" +
 	"\x15CHANGE_OP_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10CHANGE_OP_CREATE\x10\x01\x12\x14\n" +

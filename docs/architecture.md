@@ -109,7 +109,9 @@ database is closed.
   so an unmounted disk does not turn into deletions.
 - **Peers form a full mesh.** Every paired peer that has a parent folder
   gets all of its projects. A peer can opt out of a project locally; the
-  others keep it (see [file-sync.md](file-sync.md#opting-out)).
+  others keep it (see [file-sync.md](file-sync.md#opting-out)). It can
+  also pause a project, keeping its copy while nothing is exchanged (see
+  [file-sync.md](file-sync.md#pausing)).
 - There is no discovery: peers are added by address, and tell each other
   their addresses once paired.
 
@@ -170,7 +172,7 @@ changes) are made with `synchronous=FULL`.
 | --- | --- | --- |
 | `meta`, `schema_migrations` | `db` | facts about the database itself, and the applied migrations |
 | `parent_folder`, `project`, `entry`, `index_seq` | `index` | the index of every tree, and the sequence numbers that double as version counters |
-| `entry_version`, `intent`, `peer_project`, `project_optout`, `file_chunk`, `folder_first_scan` | `filesync` | version vectors, apply intents, peers' watermarks, opt-outs, the chunk index |
+| `entry_version`, `intent`, `peer_project`, `project_optout`, `project_pause`, `file_chunk`, `folder_first_scan` | `filesync` | version vectors, apply intents, peers' watermarks, opt-outs, pauses, the chunk index |
 | `trash`, `conflict` | `filesync` | records of what `.psync/trash` and `.psync/conflicts` hold |
 | `change_history` | `history` | what peers changed in each project, kept 90 days |
 | `project_activity` | `activity` | each project's state and last activity |
@@ -213,7 +215,7 @@ and the desktop app.
 | --- | --- |
 | `DaemonService` | `GetInfo`: version, directories, schema, identity, protocol range |
 | `PeerService` | probing, adding, accepting, forgetting and listing peers |
-| `FolderService` | adding, joining and listing parent folders; opting out and in |
+| `FolderService` | adding, joining and listing parent folders; opting out and in; pausing and resuming |
 | `StatusService` | the full status, the cheap summary the tray follows as a stream, a project's change history, sync activity and the time to reconcile |
 | `RuleService` | rules, approvals, their history and undo, pending large files |
 | `ConflictService` | listing, showing and resolving file conflicts |

@@ -36,7 +36,7 @@ type FolderSummary struct {
 // ProjectSummary is a project's activity on this machine.
 type ProjectSummary struct {
 	Name          string     `json:"name"`
-	State         string     `json:"state" jsonschema:"active (watched), inactive or dormant (scanned on a schedule), opted-out or unknown"` //nolint:lll // a struct tag cannot be split across lines
+	State         string     `json:"state" jsonschema:"active (watched), inactive or dormant (scanned on a schedule), opted-out, paused (this machine stopped syncing it but keeps its copy) or unknown"` //nolint:lll // a struct tag cannot be split across lines
 	LastActivity  time.Time  `json:"last_activity,omitzero"`
 	NextScan      time.Time  `json:"next_scan,omitzero"`
 	Demoted       []Demotion `json:"demoted,omitempty" jsonschema:"directories polled rather than watched, and why"`

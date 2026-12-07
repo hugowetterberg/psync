@@ -66,6 +66,9 @@ const (
 	Inactive State = "inactive"
 	Dormant  State = "dormant"
 	OptedOut State = "opted-out"
+	// Paused is a project this machine paused: it keeps its copy, but
+	// sends and takes no changes for it.
+	Paused State = "paused"
 	// Unknown is a project in the index that the activity manager has
 	// not picked up yet.
 	Unknown State = "unknown"
@@ -107,6 +110,9 @@ type ProjectPeer struct {
 	// running, on this machine or on the peer. InSync is false then.
 	FirstScan bool
 	InSync    bool
+	// Paused: the connected peer paused the project. Shares is false
+	// then.
+	Paused bool
 }
 
 // ProjectStatus is a project.
@@ -243,9 +249,14 @@ func (c *Collector) folder(
 		// status, and is reported as one without peers.
 		pst := sync.Projects[p.Name]
 
-		if pst.OptedOut {
+		switch {
+		case pst.OptedOut:
 			ps.State = OptedOut
-		} else {
+		case pst.Paused:
+			// The peers are left out: nothing is exchanged with them,
+			// so how far they are says nothing.
+			ps.State = Paused
+		default:
 			ps.Peers = projectPeers(pst.Peers)
 
 			if out.Prepared && withLocks {
@@ -265,7 +276,7 @@ func projectPeers(sync []filesync.PeerSync) []ProjectPeer {
 	for _, s := range sync {
 		out = append(out, ProjectPeer{
 			ID: s.Peer, Connected: s.Connected, Shares: s.Shares,
-			FirstScan: s.FirstScan, InSync: s.InSync,
+			FirstScan: s.FirstScan, InSync: s.InSync, Paused: s.Paused,
 		})
 	}
 

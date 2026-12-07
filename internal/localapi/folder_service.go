@@ -252,9 +252,37 @@ func (s *FolderService) OptInProject(
 	return &localv1.OptInProjectResponse{}, nil
 }
 
+// PauseProject implements localv1connect.FolderServiceHandler.
+func (s *FolderService) PauseProject(
+	ctx context.Context, req *localv1.PauseProjectRequest,
+) (*localv1.PauseProjectResponse, error) {
+	err := s.sync.Pause(ctx, req.GetFolderId(), req.GetProject())
+	if err != nil {
+		return nil, projectError(err)
+	}
+
+	return &localv1.PauseProjectResponse{}, nil
+}
+
+// ResumeProject implements localv1connect.FolderServiceHandler.
+func (s *FolderService) ResumeProject(
+	ctx context.Context, req *localv1.ResumeProjectRequest,
+) (*localv1.ResumeProjectResponse, error) {
+	err := s.sync.Resume(ctx, req.GetFolderId(), req.GetProject())
+	if err != nil {
+		return nil, projectError(err)
+	}
+
+	return &localv1.ResumeProjectResponse{}, nil
+}
+
 func projectError(err error) error {
 	if errors.Is(err, index.ErrNotFound) {
 		return connect.NewError(connect.CodeNotFound, err)
+	}
+
+	if errors.Is(err, filesync.ErrOptedOut) {
+		return connect.NewError(connect.CodeFailedPrecondition, err)
 	}
 
 	return connect.NewError(connect.CodeInternal, err)

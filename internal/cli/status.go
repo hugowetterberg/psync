@@ -144,6 +144,7 @@ func peerLabel(id, name string) string {
 const (
 	peerOffline = "offline"
 	optedOut    = "opted out"
+	paused      = "paused"
 )
 
 func writeStatus(w io.Writer, res *localv1.GetStatusResponse, now time.Time) error {
@@ -284,6 +285,8 @@ func projectPeerStateName(pp *localv1.ProjectPeer) string {
 		return "syncing"
 	case localv1.ProjectPeerState_PROJECT_PEER_STATE_IN_SYNC:
 		return "in sync"
+	case localv1.ProjectPeerState_PROJECT_PEER_STATE_PAUSED:
+		return paused
 	case localv1.ProjectPeerState_PROJECT_PEER_STATE_UNSPECIFIED:
 	}
 
@@ -309,6 +312,8 @@ func projectStateName(s localv1.ProjectState) string {
 		return "dormant"
 	case localv1.ProjectState_PROJECT_STATE_OPTED_OUT:
 		return optedOut
+	case localv1.ProjectState_PROJECT_STATE_PAUSED:
+		return paused
 	case localv1.ProjectState_PROJECT_STATE_UNSPECIFIED, localv1.ProjectState_PROJECT_STATE_UNKNOWN:
 		fallthrough
 	default:

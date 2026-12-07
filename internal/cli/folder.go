@@ -138,15 +138,34 @@ func onePath(cmd *cli.Command) (string, error) {
 func projectCommand() *cli.Command {
 	return &cli.Command{
 		Name:  "project",
-		Usage: "opt out of projects and back in",
-		Description: "Opting out moves the local copy of a project to the trash as a unit and\n" +
+		Usage: "pause projects, or opt out of them and back in",
+		Description: "Pausing stops syncing a project on this machine and keeps its copy; the\n" +
+			"other machines keep theirs and catch up when it resumes. Edits made to the\n" +
+			"same file on both sides meanwhile become conflicts.\n\n" +
+			"Opting out moves the local copy of a project to the trash as a unit and\n" +
 			"stops syncing it; the other machines keep theirs. Opting back in within\n" +
 			"30 days restores it from the trash and merges it with the peers' copies.",
 		Commands: []*cli.Command{
 			{
+				Name:      "pause",
+				Usage:     "stop syncing a project on this machine, keeping its copy",
+				ArgsUsage: projectArgs,
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					return pauseProject(ctx, cmd, true)
+				},
+			},
+			{
+				Name:      "resume",
+				Usage:     "sync a paused project again",
+				ArgsUsage: projectArgs,
+				Action: func(ctx context.Context, cmd *cli.Command) error {
+					return pauseProject(ctx, cmd, false)
+				},
+			},
+			{
 				Name:      "opt-out",
 				Usage:     "stop storing and serving a project",
-				ArgsUsage: "<folder ID or path> <project>",
+				ArgsUsage: projectArgs,
 				Action: func(ctx context.Context, cmd *cli.Command) error {
 					return optProject(ctx, cmd, true)
 				},
@@ -154,7 +173,7 @@ func projectCommand() *cli.Command {
 			{
 				Name:      "opt-in",
 				Usage:     "take part in a project again",
-				ArgsUsage: "<folder ID or path> <project>",
+				ArgsUsage: projectArgs,
 				Action: func(ctx context.Context, cmd *cli.Command) error {
 					return optProject(ctx, cmd, false)
 				},
@@ -163,10 +182,18 @@ func projectCommand() *cli.Command {
 	}
 }
 
-func optProject(ctx context.Context, cmd *cli.Command, out bool) error {
+// projectArgs is the arguments of every project subcommand.
+const projectArgs = "<folder ID or path> <project>"
+
+// projectAction runs a project subcommand: it resolves the folder and
+// hands do the clients, the folder ID and the project, then prints what
+// do reports.
+func projectAction(
+	ctx context.Context, cmd *cli.Command,
+	do func(c localapi.Clients, folder, project string) (string, error),
+) error {
 	if cmd.Args().Len() != 2 {
-		return fmt.Errorf("usage: psync %s <folder ID or path> <project>",
-			cmd.FullName()[len("psync "):])
+		return fmt.Errorf("usage: psync %s %s", cmd.FullName()[len("psync "):], projectArgs)
 	}
 
 	c, err := clients(cmd)
@@ -179,32 +206,62 @@ func optProject(ctx context.Context, cmd *cli.Command, out bool) error {
 		return err
 	}
 
-	project := cmd.Args().Get(1)
-	w := cmd.Root().Writer
+	msg, err := do(c, folder, cmd.Args().Get(1))
+	if err != nil {
+		return err
+	}
 
-	if out {
-		_, err = c.Folders.OptOutProject(ctx, &localv1.OptOutProjectRequest{
+	_, _ = fmt.Fprintln(cmd.Root().Writer, msg)
+
+	return nil
+}
+
+func optProject(ctx context.Context, cmd *cli.Command, out bool) error {
+	return projectAction(ctx, cmd, func(c localapi.Clients, folder, project string) (string, error) {
+		if out {
+			_, err := c.Folders.OptOutProject(ctx, &localv1.OptOutProjectRequest{
+				FolderId: folder, Project: project,
+			})
+			if err != nil {
+				return "", fmt.Errorf("opt out: %w", err)
+			}
+
+			return fmt.Sprintf("Opted out of %s; the local copy is in the trash for 30 days.", project), nil
+		}
+
+		_, err := c.Folders.OptInProject(ctx, &localv1.OptInProjectRequest{
 			FolderId: folder, Project: project,
 		})
 		if err != nil {
-			return fmt.Errorf("opt out: %w", err)
+			return "", fmt.Errorf("opt in: %w", err)
 		}
 
-		_, _ = fmt.Fprintf(w, "Opted out of %s; the local copy is in the trash for 30 days.\n", project)
-
-		return nil
-	}
-
-	_, err = c.Folders.OptInProject(ctx, &localv1.OptInProjectRequest{
-		FolderId: folder, Project: project,
+		return fmt.Sprintf("Opted back in to %s.", project), nil
 	})
-	if err != nil {
-		return fmt.Errorf("opt in: %w", err)
-	}
+}
 
-	_, _ = fmt.Fprintf(w, "Opted back in to %s.\n", project)
+func pauseProject(ctx context.Context, cmd *cli.Command, pause bool) error {
+	return projectAction(ctx, cmd, func(c localapi.Clients, folder, project string) (string, error) {
+		if pause {
+			_, err := c.Folders.PauseProject(ctx, &localv1.PauseProjectRequest{
+				FolderId: folder, Project: project,
+			})
+			if err != nil {
+				return "", fmt.Errorf("pause: %w", err)
+			}
 
-	return nil
+			return fmt.Sprintf("Paused %s on this machine; the local copy stays.", project), nil
+		}
+
+		_, err := c.Folders.ResumeProject(ctx, &localv1.ResumeProjectRequest{
+			FolderId: folder, Project: project,
+		})
+		if err != nil {
+			return "", fmt.Errorf("resume: %w", err)
+		}
+
+		return fmt.Sprintf("Resumed %s.", project), nil
+	})
 }
 
 // resolveFolder turns a folder ID or the path of a parent folder into the

@@ -121,6 +121,15 @@ func (s *session) openSource(folderID, project string) (*source, error) {
 		return nil, errNoSource
 	}
 
+	paused, err := s.e.st.paused(s.ctx, ref.Project.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	if paused {
+		return nil, errNoSource
+	}
+
 	parent, err := treefs.Open(ref.Folder.Path)
 	if err != nil {
 		return nil, errNoSource

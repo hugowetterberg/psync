@@ -70,6 +70,11 @@ message ProjectState {
   // after it when the index ID is still its own.
   string resume_index_id = 3;
   uint64 resume_seq = 4;
+  // The sender paused the project: send it nothing until it resumes, but
+  // keep what it acknowledged, since it still holds its copy. A sender
+  // that pauses the project closes its streams, so the next hello says
+  // when it resumes.
+  bool paused = 5;
 }
 
 enum EntryKind {

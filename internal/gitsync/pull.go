@@ -25,6 +25,10 @@ import (
 // It is tried again.
 var errDeferred = errors.New("put off")
 
+// errPaused is returned for a repository of a project this machine
+// paused. It is tried again, and merged once the project resumes.
+var errPaused = errors.New("project is paused")
+
 // remoteRepo is a peer's repository as its watch stream announced it.
 type remoteRepo struct {
 	digest      []byte
@@ -296,7 +300,7 @@ func (e *Engine) syncPeer(ctx context.Context, l *link) {
 
 			level := slog.LevelWarn
 			if errors.Is(err, errDeferred) || errors.Is(err, errAbsent) ||
-				errors.Is(err, errLocked) {
+				errors.Is(err, errLocked) || errors.Is(err, errPaused) {
 				level = slog.LevelDebug
 			}
 
@@ -431,6 +435,12 @@ func (e *Engine) syncRepo(
 
 	lock.Lock()
 	defer lock.Unlock()
+
+	if r.paused {
+		// Not merged: the peer's state is taken once the project
+		// resumes.
+		return nil, errPaused
+	}
 
 	if r.unsupported() != "" {
 		return announced.digest, nil

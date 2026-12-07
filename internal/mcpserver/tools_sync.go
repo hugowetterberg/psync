@@ -23,6 +23,7 @@ const (
 	PeerFirstScan  = "first-scan"
 	PeerUnknown    = "unknown"
 	PeerNotSharing = "not-sharing"
+	PeerPaused     = "paused"
 )
 
 type syncStatusIn struct {
@@ -42,7 +43,7 @@ type syncDirectoryIn struct {
 type PeerState struct {
 	ID    string `json:"id"`
 	Name  string `json:"name,omitempty"`
-	State string `json:"state" jsonschema:"in-sync; syncing; first-scan (the first scan of the parent folder is still running, on this machine or the peer, and nothing syncs until it is done); unknown (the peer is offline, so its state cannot be known); or not-sharing (online, but it does not take part in the project)"` //nolint:lll // a struct tag cannot be split across lines
+	State string `json:"state" jsonschema:"in-sync; syncing; first-scan (the first scan of the parent folder is still running, on this machine or the peer, and nothing syncs until it is done); unknown (the peer is offline, so its state cannot be known); not-sharing (online, but it does not take part in the project); or paused (online, but it paused the project and catches up when it resumes)"` //nolint:lll // a struct tag cannot be split across lines
 	// Applied is the peer's watermark in this machine's index of the
 	// project, and Target where the index is.
 	Applied int64 `json:"applied"`
@@ -77,7 +78,10 @@ type SyncStatus struct {
 	InSync bool `json:"in_sync"`
 	// FirstScan: this machine's first scan of the parent folder is still
 	// running, so nothing of the folder syncs yet.
-	FirstScan      bool         `json:"first_scan,omitempty"`
+	FirstScan bool `json:"first_scan,omitempty"`
+	// Paused: this machine paused the project, so nothing of it syncs
+	// until it resumes, and it is not in sync.
+	Paused         bool         `json:"paused,omitempty"`
 	AllPeersOnline bool         `json:"all_peers_online"`
 	TimedOut       bool         `json:"timed_out,omitempty"`
 	Scan           *ScanSummary `json:"scan,omitempty"`
@@ -110,10 +114,11 @@ func (s *Server) addSyncTools() {
 		Description: "Check that every peer has this machine's versions of a project. " +
 			"Call it when you have finished changing files. It first scans the project, " +
 			"so your changes are picked up without waiting for a scheduled scan, then " +
-			"reports each peer: in-sync, syncing, first-scan, unknown (offline) or " +
-			"not-sharing. in_sync is true when every online peer that shares the " +
+			"reports each peer: in-sync, syncing, first-scan, unknown (offline), " +
+			"not-sharing or paused. in_sync is true when every online peer that shares the " +
 			"project has the files renamed into place; never while a first scan of " +
-			"the parent folder runs here or on a peer. With wait_seconds it waits for that.",
+			"the parent folder runs here or on a peer, nor while this machine has paused " +
+			"the project (paused is then set). With wait_seconds it waits for that.",
 		Annotations: &mcp.ToolAnnotations{IdempotentHint: true, DestructiveHint: new(false)},
 	}, s.syncStatus)
 
@@ -351,10 +356,16 @@ func (s *Server) checkSync(ctx context.Context, loc location, wait float64) (Syn
 		return SyncStatus{}, fmt.Errorf("first scan of %s: %w", loc.Folder.FolderID, err)
 	}
 
+	paused, err := s.opts.Sync.Paused(ctx, loc.Folder.FolderID, loc.Project)
+	if err != nil {
+		return SyncStatus{}, fmt.Errorf("pause of %s: %w", loc.Project, err)
+	}
+
 	names := s.peerNames(ctx)
 
 	out.FirstScan = !ready
-	out.InSync = ready
+	out.Paused = paused
+	out.InSync = ready && !paused
 	out.AllPeersOnline = true
 	out.Peers = []PeerState{}
 
@@ -365,6 +376,8 @@ func (s *Server) checkSync(ctx context.Context, loc location, wait float64) (Syn
 		case !p.Connected:
 			ps.State = PeerUnknown
 			out.AllPeersOnline = false
+		case p.Paused:
+			ps.State = PeerPaused
 		case !p.Shares:
 			ps.State = PeerNotSharing
 		case p.FirstScan:

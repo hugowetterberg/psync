@@ -87,6 +87,9 @@ enum ProjectState {
   PROJECT_STATE_OPTED_OUT = 4;
   // Known to the index, not yet seen by the activity manager.
   PROJECT_STATE_UNKNOWN = 5;
+  // This machine paused the project: it keeps its copy, but sends and
+  // takes no changes for it.
+  PROJECT_STATE_PAUSED = 6;
 }
 
 message ProjectStatus {
@@ -132,6 +135,8 @@ message ProjectPeer {
   // should show this rather than derive a state from the booleans. It is
   // unspecified from a daemon that predates it.
   ProjectPeerState state = 6;
+  // The connected peer paused the project.
+  bool paused = 7;
 }
 
 enum ProjectPeerState {
@@ -150,6 +155,9 @@ enum ProjectPeerState {
   PROJECT_PEER_STATE_SYNCING = 4;
   // The peer has every local version of the project in place.
   PROJECT_PEER_STATE_IN_SYNC = 5;
+  // Connected, but the peer paused the project: it keeps its copy and
+  // catches up when it resumes. shares is false.
+  PROJECT_PEER_STATE_PAUSED = 6;
 }
 
 message ConflictStatus {

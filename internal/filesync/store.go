@@ -592,6 +592,7 @@ func (s *store) projectMaxSeq(ctx context.Context, project int64) (int64, error)
 type folderProject struct {
 	ID       int64
 	OptedOut bool
+	Paused   bool
 	// MaxSeq is the highest sequence number among the project's
 	// entries, as projectMaxSeq.
 	MaxSeq int64
@@ -607,6 +608,7 @@ func (s *store) folderProjects(ctx context.Context, folder int64) (map[string]*f
 	rows, err := s.db.QueryContext(ctx, `
 SELECT p.id, p.name,
        EXISTS (SELECT 1 FROM project_optout o WHERE o.project = p.id),
+       EXISTS (SELECT 1 FROM project_pause z WHERE z.project = p.id),
        coalesce((SELECT max(e.seq) FROM entry e WHERE e.project = p.id), 0)
 FROM project p WHERE p.folder = ?`, folder)
 	if err != nil {
@@ -624,7 +626,7 @@ FROM project p WHERE p.folder = ?`, folder)
 			fp   = folderProject{Peers: make(map[string]peerProject)}
 		)
 
-		err := rows.Scan(&fp.ID, &name, &fp.OptedOut, &fp.MaxSeq)
+		err := rows.Scan(&fp.ID, &name, &fp.OptedOut, &fp.Paused, &fp.MaxSeq)
 		if err != nil {
 			return nil, fmt.Errorf("read project of folder: %w", err)
 		}
@@ -1049,6 +1051,20 @@ func (s *store) optedOut(ctx context.Context, project int64) (bool, string, erro
 	}
 
 	return true, trashID, nil
+}
+
+// --- Pause -----------------------------------------------------------
+
+func (s *store) paused(ctx context.Context, project int64) (bool, error) {
+	var paused bool
+
+	err := s.db.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM project_pause WHERE project = ?)`, project).Scan(&paused)
+	if err != nil {
+		return false, fmt.Errorf("read project pause: %w", err)
+	}
+
+	return paused, nil
 }
 
 // --- Trash and conflicts ---------------------------------------------

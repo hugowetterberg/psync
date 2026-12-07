@@ -348,6 +348,32 @@ still has it, scans it, and lets the ordinary rules merge it: identical
 files are in sync, files that differ are conflicts, and files deleted
 elsewhere in the meantime come back.
 
+## Pausing
+
+`Engine.Pause` stops syncing a project on this machine without touching its
+copy, and records the pause in `project_pause`. The scanner and the activity
+manager carry on, so the index stays current and local changes are stamped
+with versions as usual. Streams are reopened, and the hello marks the project
+`paused`:
+
+- Neither side announces the project to the other, and the paused machine
+  serves none of its content.
+- The peers keep their `peer_project` row, unlike after an opt-out: the
+  paused machine still holds its copy, so tombstones wait for it, and the
+  first stream after the resume picks up from the watermarks.
+- A batch that reaches a paused project anyway, from a peer that predates
+  pausing, is dropped and not acknowledged, so it is sent again after the
+  resume.
+
+`Engine.Resume` clears the pause and reopens the streams. What changed on
+either side meanwhile is exchanged by the ordinary rules: changes made on
+one side arrive, deletions are applied, and a file edited on both sides is a
+conflict.
+
+Pausing an opted-out project fails with `ErrOptedOut`. Git sync leaves the
+repositories of a paused project alone too (see
+[git-sync.md](git-sync.md#what-is-not-supported)).
+
 ## Current limitations
 
 - A project whose files were all deleted while its directory stayed
@@ -356,7 +382,8 @@ elsewhere in the meantime come back.
 - Until a rule change has reached a machine, the two can disagree about
   what is ignored. An entry a machine ignores is acknowledged without
   being stored.
-- Opting out and in have commands (see [status.md](status.md)). Conflicts
+- Opting out and in, and pausing and resuming, have commands (see
+  [status.md](status.md)). Pausing has no MCP tool. Conflicts
   are listed and resolved over MCP (see [mcp.md](mcp.md)), through the
   local API's `ConflictService` and with `psync conflict` (see
   [remote-admin.md](remote-admin.md)), and in the desktop app. The trash

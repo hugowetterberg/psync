@@ -227,6 +227,20 @@ func Open(ctx context.Context, opts Options) (_ *Daemon, outErr error) {
 		syncOpts.ExpectWrite = d.activity.ExpectWrite
 	}
 
+	// Pausing a project stops git sync for its repositories as well. Git
+	// sync opens after file sync, and before anything can pause a
+	// project.
+	onPause := syncOpts.OnPauseChanged
+	syncOpts.OnPauseChanged = func(folderID, project string) {
+		if d.git != nil {
+			d.git.ProjectChanged(folderID, project)
+		}
+
+		if onPause != nil {
+			onPause(folderID, project)
+		}
+	}
+
 	onApplied := syncOpts.OnApplied
 	syncOpts.OnApplied = func(folder index.Folder, project string) {
 		actx := context.WithoutCancel(ctx)

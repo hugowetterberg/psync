@@ -12,8 +12,8 @@ need a running daemon; point them at an instance with `--socket`.
 - **Peers**: every known peer with its pairing state and whether a sync
   stream is open.
 - **Folders**, each with its projects: the activity state (active,
-  inactive, dormant, opted out, or unknown before the activity manager has
-  picked the project up), when it entered the state, when it is next scanned
+  inactive, dormant, opted out, paused, or unknown before the activity
+  manager has picked the project up), when it entered the state, when it is next scanned
   (resting projects), the paired peers with how each is doing with the
   project, and the number of open conflicts. A folder without a `.psync`
   directory is shown as not available; nothing is scanned or synced there.
@@ -24,7 +24,9 @@ need a running daemon; point them at an instance with `--socket`.
   connected but does not take part in the project (it opted out, or lacks
   the parent folder); `first scan`, while the first scan of the parent
   folder runs on this machine or on the peer; `syncing`, when it is behind;
-  `in sync`, when it has every local version in place. During a first scan
+  `in sync`, when it has every local version in place; `paused`, when the
+  peer is connected but paused the project. A project this machine paused
+  lists no peers, since nothing is exchanged with them. During a first scan
   the peer is never in sync, since nothing of the folder syncs until both
   sides are done (see [first-sync.md](first-sync.md#the-first-scan)). The
   booleans `connected`, `shares` and `in_sync` remain, and cannot tell a
@@ -141,6 +143,8 @@ is nothing to look up.
 - `psync folder list` lists them.
 - `psync project opt-out|opt-in <folder> <project>` calls the sync engine's
   `OptOut` and `OptIn`; see [file-sync.md](file-sync.md#opting-out).
+- `psync project pause|resume <folder> <project>` calls `Pause` and
+  `Resume`; see [file-sync.md](file-sync.md#pausing).
 
 Registering a folder refuses a path that overlaps an existing folder, an ID
 that is registered at another path, and a directory that Syncthing still

@@ -78,6 +78,10 @@ type Options struct {
 	// OnApplied, if set, is called after a peer's changes to a project
 	// have been applied: a remote change makes a project active.
 	OnApplied func(folder index.Folder, project string)
+	// OnPauseChanged, if set, is called after this machine paused or
+	// resumed a project, so that git sync can stop or start replicating
+	// its repositories.
+	OnPauseChanged func(folderID, project string)
 	// ExpectWrite, if set, is called with the absolute path of every
 	// file or directory an apply is about to create, replace or move out
 	// of a tree, including the project directory and parent directories
@@ -361,26 +365,28 @@ func (e *Engine) unregister(s *session) {
 }
 
 // peerShares reports whether a stream with the peer is open, whether the
-// peer takes part in the project, and whether it said in its hello that
+// peer takes part in the project, whether it paused the project, and
+// whether it said in its hello that
 // its first scan of the project's parent folder is still running. A peer
 // in its first scan takes part, as far as this machine can tell: its hello
 // lists none of the folder's projects, so not its opt-outs either.
-func (e *Engine) peerShares(peer string, ref projectRef) (connected, shares, firstScan bool) {
+func (e *Engine) peerShares(peer string, ref projectRef) (connected, shares, paused, firstScan bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
 	s := e.sessions[peer]
 	if s == nil || !s.established.Load() {
-		return false, false, false
+		return false, false, false, false
 	}
 
 	if s.remoteFirstScan[ref.Folder.FolderID] {
-		return true, true, true
+		return true, true, false, true
 	}
 
 	state := s.remote[projectKey{ref.Folder.FolderID, ref.Project.Name}]
+	has := s.remoteFolders[ref.Folder.FolderID] && !state.GetOptedOut()
 
-	return true, s.remoteFolders[ref.Folder.FolderID] && !state.GetOptedOut(), false
+	return true, has && !state.GetPaused(), has && state.GetPaused(), false
 }
 
 // progressed wakes everything that waits for the sync state to change.
@@ -876,6 +882,9 @@ type PeerSync struct {
 	// machine or on the peer. Nothing is synced for the folder until both
 	// are done (see firstsync.go), so the peer is not in sync.
 	FirstScan bool
+	// Paused: the peer is connected and has the parent folder, but paused
+	// the project. It does not share it until it resumes.
+	Paused bool
 	// InSync: the peer is connected and has every local version renamed
 	// into place. It does not wait for the peer's syncfs, and is never
 	// set during a first scan.
@@ -926,13 +935,19 @@ func (e *Engine) SyncStatus(ctx context.Context, folderID, project string) ([]Pe
 		return nil, err
 	}
 
-	return e.peerSyncs(peers, ref, ready, target, marks), nil
+	paused, err := e.st.paused(ctx, ref.Project.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	return e.peerSyncs(peers, ref, ready, paused, target, marks), nil
 }
 
 // peerSyncs works out SyncStatus's answer for every paired peer, from the
-// project's highest sequence number and the peers' watermarks.
+// project's highest sequence number and the peers' watermarks. While this
+// machine has paused the project, no peer shares it.
 func (e *Engine) peerSyncs(
-	peers []peering.Peer, ref projectRef, ready bool, target int64, marks map[string]peerProject,
+	peers []peering.Peer, ref projectRef, ready, paused bool, target int64, marks map[string]peerProject,
 ) []PeerSync {
 	var out []PeerSync
 
@@ -951,7 +966,8 @@ func (e *Engine) peerSyncs(
 
 		var peerFirstScan bool
 
-		ps.Connected, ps.Shares, peerFirstScan = e.peerShares(p.ID, ref)
+		ps.Connected, ps.Shares, ps.Paused, peerFirstScan = e.peerShares(p.ID, ref)
+		ps.Shares = ps.Shares && !paused
 		ps.FirstScan = ps.Connected && ps.Shares && (peerFirstScan || !ready)
 		ps.InSync = ps.Connected && ps.Shares && !ps.FirstScan &&
 			(target == 0 || (known && pp.AckApplied >= target))
@@ -975,6 +991,8 @@ type FolderSync struct {
 type ProjectSync struct {
 	// OptedOut is OptedOut: this machine opted out of the project.
 	OptedOut bool
+	// Paused is Paused: this machine paused the project.
+	Paused bool
 	// Peers is SyncStatus for the project.
 	Peers []PeerSync
 }
@@ -1018,7 +1036,8 @@ func (e *Engine) FolderSyncStatus(ctx context.Context, folderID string) (FolderS
 
 		out.Projects[name] = ProjectSync{
 			OptedOut: fp.OptedOut,
-			Peers:    e.peerSyncs(peers, ref, ready, fp.MaxSeq, fp.Peers),
+			Paused:   fp.Paused,
+			Peers:    e.peerSyncs(peers, ref, ready, fp.Paused, fp.MaxSeq, fp.Peers),
 		}
 	}
 

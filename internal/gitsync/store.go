@@ -211,6 +211,19 @@ WHERE f.folder_id = ? AND p.name = ?`, folderID, name).Scan(&id, &folderPath)
 	return id, folderPath, true, nil
 }
 
+// paused reports whether this machine paused a project.
+func (s *store) paused(ctx context.Context, project int64) (bool, error) {
+	var paused bool
+
+	err := s.db.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM project_pause WHERE project = ?)`, project).Scan(&paused)
+	if err != nil {
+		return false, fmt.Errorf("read project pause: %w", err)
+	}
+
+	return paused, nil
+}
+
 // projectSeq is the highest sequence number among a project's entries.
 func (s *store) projectSeq(ctx context.Context, project int64) (int64, error) {
 	var seq int64

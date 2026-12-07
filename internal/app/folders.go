@@ -198,6 +198,32 @@ func (p Project) OptedOut() bool {
 	return p.GetState() == localv1.ProjectState_PROJECT_STATE_OPTED_OUT
 }
 
+// Paused reports whether the target paused the project.
+func (p Project) Paused() bool {
+	return p.GetState() == localv1.ProjectState_PROJECT_STATE_PAUSED
+}
+
+// PauseProject stops syncing a project on the target, which keeps its
+// copy. The peers keep theirs, and catch up once it resumes.
+func (s *Session) PauseProject(ctx context.Context, folderID, project string) error {
+	_, err := s.c.Folders.PauseProject(ctx, &localv1.PauseProjectRequest{FolderId: folderID, Project: project})
+	if err != nil {
+		return fmt.Errorf("pause: %w", err)
+	}
+
+	return nil
+}
+
+// ResumeProject syncs a paused project again.
+func (s *Session) ResumeProject(ctx context.Context, folderID, project string) error {
+	_, err := s.c.Folders.ResumeProject(ctx, &localv1.ResumeProjectRequest{FolderId: folderID, Project: project})
+	if err != nil {
+		return fmt.Errorf("resume: %w", err)
+	}
+
+	return nil
+}
+
 // OptOutProject moves the target's copy of a project to the trash and
 // stops syncing it, once the user confirmed it. The peers keep theirs.
 func (s *Session) OptOutProject(ctx context.Context, folderID, project string, ask Confirmer) error {
@@ -236,6 +262,7 @@ func (s *Session) OptInProject(ctx context.Context, folderID, project string) er
 // more than one state shares them.
 const (
 	stateOptedOut = "opted out"
+	statePaused   = "paused"
 	stateOffline  = "offline"
 	stateSyncing  = "syncing"
 )
@@ -252,6 +279,8 @@ func ProjectStateName(s localv1.ProjectState) string {
 		return "dormant"
 	case localv1.ProjectState_PROJECT_STATE_OPTED_OUT:
 		return stateOptedOut
+	case localv1.ProjectState_PROJECT_STATE_PAUSED:
+		return statePaused
 	case localv1.ProjectState_PROJECT_STATE_UNKNOWN, localv1.ProjectState_PROJECT_STATE_UNSPECIFIED:
 	}
 
@@ -317,6 +346,8 @@ func PeerSyncState(pp *localv1.ProjectPeer) string {
 		return stateSyncing
 	case localv1.ProjectPeerState_PROJECT_PEER_STATE_IN_SYNC:
 		return "in sync"
+	case localv1.ProjectPeerState_PROJECT_PEER_STATE_PAUSED:
+		return statePaused
 	case localv1.ProjectPeerState_PROJECT_PEER_STATE_UNSPECIFIED:
 	}
 

@@ -47,6 +47,12 @@ const (
 	// FolderServiceOptInProjectProcedure is the fully-qualified name of the FolderService's
 	// OptInProject RPC.
 	FolderServiceOptInProjectProcedure = "/psync.local.v1.FolderService/OptInProject"
+	// FolderServicePauseProjectProcedure is the fully-qualified name of the FolderService's
+	// PauseProject RPC.
+	FolderServicePauseProjectProcedure = "/psync.local.v1.FolderService/PauseProject"
+	// FolderServiceResumeProjectProcedure is the fully-qualified name of the FolderService's
+	// ResumeProject RPC.
+	FolderServiceResumeProjectProcedure = "/psync.local.v1.FolderService/ResumeProject"
 )
 
 // FolderServiceClient is a client for the psync.local.v1.FolderService service.
@@ -65,6 +71,13 @@ type FolderServiceClient interface {
 	// OptInProject takes part in a project again, restoring it from the trash
 	// when it is still there.
 	OptInProject(context.Context, *v1.OptInProjectRequest) (*v1.OptInProjectResponse, error)
+	// PauseProject stops syncing a project on this machine while keeping its
+	// copy. The peers keep theirs, and wait for this machine's changes until
+	// it resumes.
+	PauseProject(context.Context, *v1.PauseProjectRequest) (*v1.PauseProjectResponse, error)
+	// ResumeProject syncs a paused project again: changes made on either side
+	// meanwhile are exchanged, and edits to the same file become conflicts.
+	ResumeProject(context.Context, *v1.ResumeProjectRequest) (*v1.ResumeProjectResponse, error)
 }
 
 // NewFolderServiceClient constructs a client for the psync.local.v1.FolderService service. By
@@ -108,6 +121,18 @@ func NewFolderServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(folderServiceMethods.ByName("OptInProject")),
 			connect.WithClientOptions(opts...),
 		),
+		pauseProject: connect.NewClient[v1.PauseProjectRequest, v1.PauseProjectResponse](
+			httpClient,
+			baseURL+FolderServicePauseProjectProcedure,
+			connect.WithSchema(folderServiceMethods.ByName("PauseProject")),
+			connect.WithClientOptions(opts...),
+		),
+		resumeProject: connect.NewClient[v1.ResumeProjectRequest, v1.ResumeProjectResponse](
+			httpClient,
+			baseURL+FolderServiceResumeProjectProcedure,
+			connect.WithSchema(folderServiceMethods.ByName("ResumeProject")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -118,6 +143,8 @@ type folderServiceClient struct {
 	listFolders   *connect.Client[v1.ListFoldersRequest, v1.ListFoldersResponse]
 	optOutProject *connect.Client[v1.OptOutProjectRequest, v1.OptOutProjectResponse]
 	optInProject  *connect.Client[v1.OptInProjectRequest, v1.OptInProjectResponse]
+	pauseProject  *connect.Client[v1.PauseProjectRequest, v1.PauseProjectResponse]
+	resumeProject *connect.Client[v1.ResumeProjectRequest, v1.ResumeProjectResponse]
 }
 
 // AddFolder calls psync.local.v1.FolderService.AddFolder.
@@ -165,6 +192,24 @@ func (c *folderServiceClient) OptInProject(ctx context.Context, req *v1.OptInPro
 	return nil, err
 }
 
+// PauseProject calls psync.local.v1.FolderService.PauseProject.
+func (c *folderServiceClient) PauseProject(ctx context.Context, req *v1.PauseProjectRequest) (*v1.PauseProjectResponse, error) {
+	response, err := c.pauseProject.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// ResumeProject calls psync.local.v1.FolderService.ResumeProject.
+func (c *folderServiceClient) ResumeProject(ctx context.Context, req *v1.ResumeProjectRequest) (*v1.ResumeProjectResponse, error) {
+	response, err := c.resumeProject.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
 // FolderServiceHandler is an implementation of the psync.local.v1.FolderService service.
 type FolderServiceHandler interface {
 	// AddFolder makes a directory a new parent folder, with a new shared ID
@@ -181,6 +226,13 @@ type FolderServiceHandler interface {
 	// OptInProject takes part in a project again, restoring it from the trash
 	// when it is still there.
 	OptInProject(context.Context, *v1.OptInProjectRequest) (*v1.OptInProjectResponse, error)
+	// PauseProject stops syncing a project on this machine while keeping its
+	// copy. The peers keep theirs, and wait for this machine's changes until
+	// it resumes.
+	PauseProject(context.Context, *v1.PauseProjectRequest) (*v1.PauseProjectResponse, error)
+	// ResumeProject syncs a paused project again: changes made on either side
+	// meanwhile are exchanged, and edits to the same file become conflicts.
+	ResumeProject(context.Context, *v1.ResumeProjectRequest) (*v1.ResumeProjectResponse, error)
 }
 
 // NewFolderServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -220,6 +272,18 @@ func NewFolderServiceHandler(svc FolderServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(folderServiceMethods.ByName("OptInProject")),
 		connect.WithHandlerOptions(opts...),
 	)
+	folderServicePauseProjectHandler := connect.NewUnaryHandlerSimple(
+		FolderServicePauseProjectProcedure,
+		svc.PauseProject,
+		connect.WithSchema(folderServiceMethods.ByName("PauseProject")),
+		connect.WithHandlerOptions(opts...),
+	)
+	folderServiceResumeProjectHandler := connect.NewUnaryHandlerSimple(
+		FolderServiceResumeProjectProcedure,
+		svc.ResumeProject,
+		connect.WithSchema(folderServiceMethods.ByName("ResumeProject")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/psync.local.v1.FolderService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case FolderServiceAddFolderProcedure:
@@ -232,6 +296,10 @@ func NewFolderServiceHandler(svc FolderServiceHandler, opts ...connect.HandlerOp
 			folderServiceOptOutProjectHandler.ServeHTTP(w, r)
 		case FolderServiceOptInProjectProcedure:
 			folderServiceOptInProjectHandler.ServeHTTP(w, r)
+		case FolderServicePauseProjectProcedure:
+			folderServicePauseProjectHandler.ServeHTTP(w, r)
+		case FolderServiceResumeProjectProcedure:
+			folderServiceResumeProjectHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -259,4 +327,12 @@ func (UnimplementedFolderServiceHandler) OptOutProject(context.Context, *v1.OptO
 
 func (UnimplementedFolderServiceHandler) OptInProject(context.Context, *v1.OptInProjectRequest) (*v1.OptInProjectResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psync.local.v1.FolderService.OptInProject is not implemented"))
+}
+
+func (UnimplementedFolderServiceHandler) PauseProject(context.Context, *v1.PauseProjectRequest) (*v1.PauseProjectResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psync.local.v1.FolderService.PauseProject is not implemented"))
+}
+
+func (UnimplementedFolderServiceHandler) ResumeProject(context.Context, *v1.ResumeProjectRequest) (*v1.ResumeProjectResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psync.local.v1.FolderService.ResumeProject is not implemented"))
 }

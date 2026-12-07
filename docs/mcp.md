@@ -80,11 +80,14 @@ Each peer is reported as:
   syncs until it is done (see [first-sync.md](first-sync.md#the-first-scan));
 - `unknown`: it is offline, so its state cannot be known;
 - `not-sharing`: it is online but does not take part in the project (it
-  lacks the parent folder or has opted out).
+  lacks the parent folder or has opted out);
+- `paused`: it is online but paused the project, and catches up when it
+  resumes.
 
 `in_sync` is true when no online peer that shares the project is behind
 or in a first scan, and this machine's own first scan of the parent folder
-is done; `first_scan` is set while it is not. `all_peers_online` says
+is done; `first_scan` is set while it is not. While this machine has
+paused the project, `paused` is set and `in_sync` is false. `all_peers_online` says
 whether that covers every peer. With `wait_seconds`, the check waits for
 `in_sync`, up to ten minutes, and reports `timed_out` if it ran out. It
 waits only for peers that are online, with one exception: a peer seen in

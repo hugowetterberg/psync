@@ -591,6 +591,114 @@ func (e *Engine) OptedOut(ctx context.Context, folderID, project string) (bool, 
 	return out, err
 }
 
+// --- Pausing ---------------------------------------------------------
+
+// ErrOptedOut is returned when pausing a project this machine opted out
+// of: there is nothing to pause.
+var ErrOptedOut = errors.New("this machine opted out of the project")
+
+// Pause stops syncing a project on this machine, which keeps its copy and
+// goes on indexing it. Nothing is sent to the peers or taken from them
+// until Resume. The peers keep their copies too, and what they know this
+// machine has: tombstones wait for it, and the resume exchanges what
+// either side changed meanwhile, with edits to the same file as conflicts.
+func (e *Engine) Pause(ctx context.Context, folderID, project string) error {
+	ref, ok, err := e.lookup(ctx, folderID, project)
+	if err != nil {
+		return err
+	}
+
+	if !ok {
+		return fmt.Errorf("%w: project %s in folder %s", index.ErrNotFound, project, folderID)
+	}
+
+	out, _, err := e.st.optedOut(ctx, ref.Project.ID)
+	if err != nil {
+		return err
+	}
+
+	if out {
+		return fmt.Errorf("pause %s: %w", project, ErrOptedOut)
+	}
+
+	res, err := e.opts.DB.ExecContext(ctx, `
+INSERT INTO project_pause(project, paused_ns) VALUES (?, ?)
+ON CONFLICT(project) DO NOTHING`, ref.Project.ID, time.Now().UnixNano())
+	if err != nil {
+		return fmt.Errorf("record pause: %w", err)
+	}
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("record pause: %w", err)
+	}
+
+	if n == 0 {
+		return nil
+	}
+
+	e.log.Info("paused project", "folder_id", folderID, "project", project)
+
+	e.pauseChanged(folderID, project)
+
+	return nil
+}
+
+// Resume syncs a project that Pause stopped again.
+func (e *Engine) Resume(ctx context.Context, folderID, project string) error {
+	ref, ok, err := e.lookup(ctx, folderID, project)
+	if err != nil {
+		return err
+	}
+
+	if !ok {
+		return fmt.Errorf("%w: project %s in folder %s", index.ErrNotFound, project, folderID)
+	}
+
+	res, err := e.opts.DB.ExecContext(ctx,
+		`DELETE FROM project_pause WHERE project = ?`, ref.Project.ID)
+	if err != nil {
+		return fmt.Errorf("clear pause: %w", err)
+	}
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("clear pause: %w", err)
+	}
+
+	if n == 0 {
+		return nil
+	}
+
+	e.log.Info("resumed project", "folder_id", folderID, "project", project)
+
+	e.pauseChanged(folderID, project)
+
+	return nil
+}
+
+// pauseChanged tells the peers and git sync that a project was paused or
+// resumed. The peers learn of it from the hello of the next stream.
+func (e *Engine) pauseChanged(folderID, project string) {
+	e.closeSessions("a project was paused or resumed")
+
+	if e.opts.OnPauseChanged != nil {
+		e.opts.OnPauseChanged(folderID, project)
+	}
+
+	e.progressed()
+}
+
+// Paused reports whether this machine paused a project.
+func (e *Engine) Paused(ctx context.Context, folderID, project string) (bool, error) {
+	ref, ok, err := e.lookup(ctx, folderID, project)
+	if err != nil || !ok {
+		return false, err
+	}
+
+	return e.st.paused(ctx, ref.Project.ID)
+}
+
 // --- Trash -----------------------------------------------------------
 
 // Trash lists what the trash holds, oldest first.

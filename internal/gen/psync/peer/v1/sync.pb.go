@@ -544,6 +544,11 @@ type ProjectState struct {
 	// after it when the index ID is still its own.
 	ResumeIndexId string `protobuf:"bytes,3,opt,name=resume_index_id,json=resumeIndexId,proto3" json:"resume_index_id,omitempty"`
 	ResumeSeq     uint64 `protobuf:"varint,4,opt,name=resume_seq,json=resumeSeq,proto3" json:"resume_seq,omitempty"`
+	// The sender paused the project: send it nothing until it resumes, but
+	// keep what it acknowledged, since it still holds its copy. A sender
+	// that pauses the project closes its streams, so the next hello says
+	// when it resumes.
+	Paused        bool `protobuf:"varint,5,opt,name=paused,proto3" json:"paused,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -604,6 +609,13 @@ func (x *ProjectState) GetResumeSeq() uint64 {
 		return x.ResumeSeq
 	}
 	return 0
+}
+
+func (x *ProjectState) GetPaused() bool {
+	if x != nil {
+		return x.Paused
+	}
+	return false
 }
 
 // Entry is one path of a project as the sender has it.
@@ -1601,13 +1613,14 @@ const file_psync_peer_v1_sync_proto_rawDesc = "" +
 	"\x12first_scan_folders\x18\x03 \x03(\tR\x10firstScanFolders\"c\n" +
 	"\vFolderState\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x127\n" +
-	"\bprojects\x18\x02 \x03(\v2\x1b.psync.peer.v1.ProjectStateR\bprojects\"\x86\x01\n" +
+	"\bprojects\x18\x02 \x03(\v2\x1b.psync.peer.v1.ProjectStateR\bprojects\"\x9e\x01\n" +
 	"\fProjectState\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1b\n" +
 	"\topted_out\x18\x02 \x01(\bR\boptedOut\x12&\n" +
 	"\x0fresume_index_id\x18\x03 \x01(\tR\rresumeIndexId\x12\x1d\n" +
 	"\n" +
-	"resume_seq\x18\x04 \x01(\x04R\tresumeSeq\"\xfe\x02\n" +
+	"resume_seq\x18\x04 \x01(\x04R\tresumeSeq\x12\x16\n" +
+	"\x06paused\x18\x05 \x01(\bR\x06paused\"\xfe\x02\n" +
 	"\x05Entry\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12,\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x18.psync.peer.v1.EntryKindR\x04kind\x12\x18\n" +

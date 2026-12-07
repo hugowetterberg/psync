@@ -1004,3 +1004,54 @@ func TestUnavailableFolderKeepsRefBase(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 }
+
+// A paused project's repositories exchange no refs or objects either way,
+// and catch up once the project resumes.
+func TestPausedProjectIsNotReplicated(t *testing.T) {
+	a, b := pair(t)
+	peers := []*peer{a, b}
+
+	err := b.Daemon.Sync().Pause(t.Context(), folderID, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	eventually(t, "the paused repository to be reported", peers, func() bool {
+		repos := b.Daemon.Git().Repos()
+
+		return len(repos) == 1 && repos[0].Unsupported == gitsync.UnsupportedPaused
+	})
+
+	before := b.rev("main")
+	second := a.commit("README", "two\n", "second", 10)
+
+	// A ref only, so that the working trees do not diverge.
+	b.run("tag", "on-b")
+
+	for range 10 {
+		a.scan()
+		b.scan()
+		wake(a, b)
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	if b.rev("main") != before {
+		t.Fatalf("b's main moved to %s while the project was paused", b.rev("main"))
+	}
+
+	if a.rev("on-b") != "" {
+		t.Fatal("b's tag reached a while the project was paused")
+	}
+
+	err = b.Daemon.Sync().Resume(t.Context(), folderID, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sameRepo(t, a, b)
+
+	if b.rev("main") != second || a.rev("on-b") != before {
+		t.Fatalf("after the resume: b's main %s, want %s; a's on-b %s, want %s",
+			b.rev("main"), second, a.rev("on-b"), before)
+	}
+}

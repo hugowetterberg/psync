@@ -19,6 +19,13 @@ service FolderService {
   // OptInProject takes part in a project again, restoring it from the trash
   // when it is still there.
   rpc OptInProject(OptInProjectRequest) returns (OptInProjectResponse);
+  // PauseProject stops syncing a project on this machine while keeping its
+  // copy. The peers keep theirs, and wait for this machine's changes until
+  // it resumes.
+  rpc PauseProject(PauseProjectRequest) returns (PauseProjectResponse);
+  // ResumeProject syncs a paused project again: changes made on either side
+  // meanwhile are exchanged, and edits to the same file become conflicts.
+  rpc ResumeProject(ResumeProjectRequest) returns (ResumeProjectResponse);
 }
 
 message Folder {
@@ -64,3 +71,17 @@ message OptInProjectRequest {
 }
 
 message OptInProjectResponse {}
+
+message PauseProjectRequest {
+  string folder_id = 1;
+  string project = 2;
+}
+
+message PauseProjectResponse {}
+
+message ResumeProjectRequest {
+  string folder_id = 1;
+  string project = 2;
+}
+
+message ResumeProjectResponse {}

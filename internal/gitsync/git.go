@@ -30,6 +30,9 @@ type repo struct {
 	// directory it lies in.
 	gitDir   string
 	workTree string
+	// paused: this machine paused the repository's project, so it is
+	// not replicated until the project resumes.
+	paused bool
 }
 
 // inherited environment variables that would point git somewhere else.
@@ -152,6 +155,10 @@ func (r repo) isRepo() bool {
 // unsupported says why the repository cannot be replicated, or returns
 // an empty string.
 func (r repo) unsupported() string {
+	if r.paused {
+		return UnsupportedPaused
+	}
+
 	info, err := os.Lstat(filepath.Join(r.gitDir, "reftable"))
 	if err == nil && info.IsDir() {
 		return UnsupportedReftable

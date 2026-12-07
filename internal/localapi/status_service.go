@@ -148,6 +148,8 @@ func projectStatusProto(p status.ProjectStatus, names map[string]string) *localv
 		out.State = localv1.ProjectState_PROJECT_STATE_OPTED_OUT
 	case status.Unknown:
 		out.State = localv1.ProjectState_PROJECT_STATE_UNKNOWN
+	case status.Paused:
+		out.State = localv1.ProjectState_PROJECT_STATE_PAUSED
 	}
 
 	out.Since = optTime(p.Since)
@@ -167,7 +169,7 @@ func projectStatusProto(p status.ProjectStatus, names map[string]string) *localv
 	for _, pp := range p.Peers {
 		out.Peers = append(out.Peers, &localv1.ProjectPeer{
 			Id: pp.ID, Name: names[pp.ID], Connected: pp.Connected,
-			Shares: pp.Shares, InSync: pp.InSync, State: projectPeerState(pp),
+			Shares: pp.Shares, InSync: pp.InSync, Paused: pp.Paused, State: projectPeerState(pp),
 		})
 	}
 
@@ -178,6 +180,8 @@ func projectPeerState(pp status.ProjectPeer) localv1.ProjectPeerState {
 	switch {
 	case !pp.Connected:
 		return localv1.ProjectPeerState_PROJECT_PEER_STATE_OFFLINE
+	case pp.Paused:
+		return localv1.ProjectPeerState_PROJECT_PEER_STATE_PAUSED
 	case !pp.Shares:
 		return localv1.ProjectPeerState_PROJECT_PEER_STATE_NOT_SHARING
 	case pp.FirstScan:

@@ -43,6 +43,11 @@ const MinProtocol = 3
 // reftable format is not replicated.
 const UnsupportedReftable = "reftable"
 
+// UnsupportedPaused is why a repository of a project this machine paused
+// is not replicated. Peers see it as they see any other reason, and leave
+// the repository alone until the project resumes.
+const UnsupportedPaused = "paused"
+
 // Defaults for Options.
 const (
 	DefaultPollInterval    = time.Second
@@ -154,6 +159,7 @@ type Engine struct {
 	wg     sync.WaitGroup
 	wake   chan struct{}
 	notify chan struct{}
+	reread chan struct{}
 
 	mu     sync.Mutex
 	closed bool
@@ -215,6 +221,7 @@ func New(opts Options) (*Engine, error) {
 		self:      opts.Peers.ID(),
 		wake:      make(chan struct{}, 1),
 		notify:    make(chan struct{}, 1),
+		reread:    make(chan struct{}, 1),
 		local:     make(map[RepoKey]localRepo),
 		changed:   make(chan struct{}),
 		links:     make(map[string]*link),
@@ -262,6 +269,26 @@ func (e *Engine) enter() bool {
 func (e *Engine) Notify() {
 	select {
 	case e.notify <- struct{}{}:
+	default:
+	}
+}
+
+// ProjectChanged makes the engine read the repositories of a project
+// again now, as when the project was paused or resumed: whether they are
+// replicated has changed, though nothing in them has.
+func (e *Engine) ProjectChanged(folderID, project string) {
+	e.mu.Lock()
+
+	for k := range e.local {
+		if k.FolderID == folderID && k.Project == project {
+			e.dirty[k] = true
+		}
+	}
+
+	e.mu.Unlock()
+
+	select {
+	case e.reread <- struct{}{}:
 	default:
 	}
 }
@@ -355,6 +382,8 @@ func (e *Engine) Run(ctx context.Context) error {
 			look()
 		case <-e.notify:
 			look()
+		case <-e.reread:
+			e.refreshDirty(e.ctx)
 		}
 	}
 }
@@ -458,7 +487,12 @@ func (e *Engine) resolve(ctx context.Context, k RepoKey) (repo, int64, error) {
 		}
 	}
 
-	return repo{git: e.opts.Git, gitDir: dir, workTree: filepath.Dir(dir)}, project, nil
+	paused, err := e.st.paused(ctx, project)
+	if err != nil {
+		return repo{}, project, err
+	}
+
+	return repo{git: e.opts.Git, gitDir: dir, workTree: filepath.Dir(dir), paused: paused}, project, nil
 }
 
 func (e *Engine) repoLock(k RepoKey) *sync.Mutex {
@@ -612,6 +646,10 @@ func (e *Engine) refreshLocal(ctx context.Context, k RepoKey) {
 			failed()
 
 			return
+		}
+
+		if state.unsupported == UnsupportedPaused {
+			break
 		}
 
 		if state.unsupported != "" {

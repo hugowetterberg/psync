@@ -30,6 +30,8 @@ type projectPage struct {
 	status     *widget.Label
 	statusDot  *dotView
 	more       *widget.Button
+	pause      *fyne.MenuItem
+	resume     *fyne.MenuItem
 	optOut     *fyne.MenuItem
 	optIn      *fyne.MenuItem
 
@@ -58,6 +60,22 @@ func newProjectPage(u *UI) *projectPage {
 	p.folderLink.SizeName = theme.SizeNameCaptionText
 	p.statusDot = newDotView()
 
+	p.pause = fyne.NewMenuItem("Pause", func() {
+		folderID, name := p.folderID, p.name
+
+		u.act(func(ctx context.Context, s *app.Session) error {
+			return s.PauseProject(ctx, folderID, name)
+		})
+	})
+
+	p.resume = fyne.NewMenuItem("Resume", func() {
+		folderID, name := p.folderID, p.name
+
+		u.act(func(ctx context.Context, s *app.Session) error {
+			return s.ResumeProject(ctx, folderID, name)
+		})
+	})
+
 	p.optOut = fyne.NewMenuItem("Opt out…", func() {
 		folderID, name := p.folderID, p.name
 
@@ -75,7 +93,7 @@ func newProjectPage(u *UI) *projectPage {
 	})
 
 	p.more = u.iconButton("more", "", func() {
-		menu := fyne.NewMenu("", p.optOut, p.optIn,
+		menu := fyne.NewMenu("", p.pause, p.resume, fyne.NewMenuItemSeparator(), p.optOut, p.optIn,
 			fyne.NewMenuItemSeparator(),
 			fyne.NewMenuItem("Show the folder", func() { u.ShowFolder(p.folderID) }))
 		widget.ShowPopUpMenuAtRelativePosition(menu, u.Window.Canvas(), fyne.NewPos(0, p.more.Size().Height), p.more)
@@ -192,6 +210,8 @@ func (p *projectPage) show(snap *snapshot) {
 
 	p.optOut.Disabled = proj.GetState() == localv1.ProjectState_PROJECT_STATE_OPTED_OUT
 	p.optIn.Disabled = !p.optOut.Disabled
+	p.resume.Disabled = proj.GetState() != localv1.ProjectState_PROJECT_STATE_PAUSED
+	p.pause.Disabled = !p.resume.Disabled || !p.optIn.Disabled
 
 	p.peers = nil
 	peerRows := make([]fyne.CanvasObject, 0, len(proj.GetPeers()))

@@ -350,7 +350,8 @@ func projectDot(snap *snapshot, f *localv1.FolderStatus, p *localv1.ProjectStatu
 		ring = colorBad
 	case len(snap.largeIn(f.GetFolderId(), p.GetName())) > 0:
 		ring = colorWarn
-	case !f.GetPrepared(), p.GetState() == localv1.ProjectState_PROJECT_STATE_OPTED_OUT:
+	case !f.GetPrepared(), p.GetState() == localv1.ProjectState_PROJECT_STATE_OPTED_OUT,
+		p.GetState() == localv1.ProjectState_PROJECT_STATE_PAUSED:
 		ring = colorIdle
 	default:
 		for _, pp := range p.GetPeers() {
@@ -361,6 +362,7 @@ func projectDot(snap *snapshot, f *localv1.FolderStatus, p *localv1.ProjectStatu
 			case localv1.ProjectPeerState_PROJECT_PEER_STATE_UNSPECIFIED,
 				localv1.ProjectPeerState_PROJECT_PEER_STATE_OFFLINE,
 				localv1.ProjectPeerState_PROJECT_PEER_STATE_NOT_SHARING,
+				localv1.ProjectPeerState_PROJECT_PEER_STATE_PAUSED,
 				localv1.ProjectPeerState_PROJECT_PEER_STATE_IN_SYNC:
 			}
 		}

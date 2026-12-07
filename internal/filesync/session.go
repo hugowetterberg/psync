@@ -349,6 +349,11 @@ func (s *session) hello() (*peerv1.SyncHello, error) {
 				return nil, err
 			}
 
+			ps.Paused, err = e.st.paused(s.ctx, p.ID)
+			if err != nil {
+				return nil, err
+			}
+
 			pp, _, err := e.st.peerProject(s.ctx, s.peer, p.ID)
 			if err != nil {
 				return nil, err
@@ -449,6 +454,19 @@ func (s *session) prepare(f index.Folder, p index.Project) (send bool, _ error) 
 		// The peer neither stores nor serves the project, and nothing
 		// waits for it.
 		return false, e.st.dropPeerProject(s.ctx, s.peer, p.ID)
+	}
+
+	paused, err := e.st.paused(s.ctx, p.ID)
+	if err != nil {
+		return false, err
+	}
+
+	if paused || state.GetPaused() {
+		// Nothing is sent until the project resumes, on whichever side
+		// paused it. What the peer acknowledged stands: it still holds
+		// its copy, so tombstones wait for it, and the stream after the
+		// resume picks up where this one would have.
+		return false, nil
 	}
 
 	err = e.st.ensurePeerProject(s.ctx, s.peer, p.ID)
@@ -981,6 +999,11 @@ func (s *session) onIndexUpdate(u *peerv1.IndexUpdate) error {
 		return err
 	}
 
+	paused, err := e.st.paused(s.ctx, project.ID)
+	if err != nil {
+		return err
+	}
+
 	b := batch{
 		ref:     projectRef{Folder: folder, Project: project},
 		peer:    s.peer,
@@ -990,7 +1013,7 @@ func (s *session) onIndexUpdate(u *peerv1.IndexUpdate) error {
 		projectGone: u.GetProjectGone(),
 	}
 
-	if !out {
+	if !out && !paused {
 		b.entries = make([]Entry, 0, len(u.GetEntries()))
 
 		for _, pe := range u.GetEntries() {
@@ -1008,7 +1031,7 @@ func (s *session) onIndexUpdate(u *peerv1.IndexUpdate) error {
 
 	w := s.workers[project.ID]
 	if w == nil {
-		w = &projectWorker{s: s, signal: make(chan struct{}, 1), optedOut: out}
+		w = &projectWorker{s: s, signal: make(chan struct{}, 1), optedOut: out, paused: paused}
 		s.workers[project.ID] = w
 
 		s.spawnLocked(w.run)
@@ -1032,7 +1055,10 @@ type projectWorker struct {
 	signal   chan struct{}
 	queue    []*batch
 	optedOut bool
-	durable  int64
+	// paused: this machine paused the project. Pausing closes the
+	// streams, so this is fixed for the worker's session.
+	paused  bool
+	durable int64
 }
 
 func (w *projectWorker) run() {
@@ -1090,6 +1116,15 @@ func (w *projectWorker) apply(b *batch) error {
 				DurableSeq: counter(w.durable),
 			},
 		}})
+	}
+
+	if w.paused {
+		// Not taken until the project resumes, and not acknowledged
+		// either: the peer sends it again on the stream after the
+		// resume, which resumes where this machine had got to. Only a
+		// peer that predates pausing sends anything for a paused
+		// project.
+		return nil
 	}
 
 	if w.optedOut {

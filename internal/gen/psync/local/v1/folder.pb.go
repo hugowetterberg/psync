@@ -515,6 +515,182 @@ func (*OptInProjectResponse) Descriptor() ([]byte, []int) {
 	return file_psync_local_v1_folder_proto_rawDescGZIP(), []int{10}
 }
 
+type PauseProjectRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FolderId      string                 `protobuf:"bytes,1,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
+	Project       string                 `protobuf:"bytes,2,opt,name=project,proto3" json:"project,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PauseProjectRequest) Reset() {
+	*x = PauseProjectRequest{}
+	mi := &file_psync_local_v1_folder_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PauseProjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PauseProjectRequest) ProtoMessage() {}
+
+func (x *PauseProjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_folder_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PauseProjectRequest.ProtoReflect.Descriptor instead.
+func (*PauseProjectRequest) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_folder_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *PauseProjectRequest) GetFolderId() string {
+	if x != nil {
+		return x.FolderId
+	}
+	return ""
+}
+
+func (x *PauseProjectRequest) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+type PauseProjectResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PauseProjectResponse) Reset() {
+	*x = PauseProjectResponse{}
+	mi := &file_psync_local_v1_folder_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PauseProjectResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PauseProjectResponse) ProtoMessage() {}
+
+func (x *PauseProjectResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_folder_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PauseProjectResponse.ProtoReflect.Descriptor instead.
+func (*PauseProjectResponse) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_folder_proto_rawDescGZIP(), []int{12}
+}
+
+type ResumeProjectRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FolderId      string                 `protobuf:"bytes,1,opt,name=folder_id,json=folderId,proto3" json:"folder_id,omitempty"`
+	Project       string                 `protobuf:"bytes,2,opt,name=project,proto3" json:"project,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResumeProjectRequest) Reset() {
+	*x = ResumeProjectRequest{}
+	mi := &file_psync_local_v1_folder_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResumeProjectRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResumeProjectRequest) ProtoMessage() {}
+
+func (x *ResumeProjectRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_folder_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResumeProjectRequest.ProtoReflect.Descriptor instead.
+func (*ResumeProjectRequest) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_folder_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *ResumeProjectRequest) GetFolderId() string {
+	if x != nil {
+		return x.FolderId
+	}
+	return ""
+}
+
+func (x *ResumeProjectRequest) GetProject() string {
+	if x != nil {
+		return x.Project
+	}
+	return ""
+}
+
+type ResumeProjectResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResumeProjectResponse) Reset() {
+	*x = ResumeProjectResponse{}
+	mi := &file_psync_local_v1_folder_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResumeProjectResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResumeProjectResponse) ProtoMessage() {}
+
+func (x *ResumeProjectResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_folder_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResumeProjectResponse.ProtoReflect.Descriptor instead.
+func (*ResumeProjectResponse) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_folder_proto_rawDescGZIP(), []int{14}
+}
+
 var File_psync_local_v1_folder_proto protoreflect.FileDescriptor
 
 const file_psync_local_v1_folder_proto_rawDesc = "" +
@@ -542,14 +718,24 @@ const file_psync_local_v1_folder_proto_rawDesc = "" +
 	"\x13OptInProjectRequest\x12\x1b\n" +
 	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12\x18\n" +
 	"\aproject\x18\x02 \x01(\tR\aproject\"\x16\n" +
-	"\x14OptInProjectResponse2\xc7\x03\n" +
+	"\x14OptInProjectResponse\"L\n" +
+	"\x13PauseProjectRequest\x12\x1b\n" +
+	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12\x18\n" +
+	"\aproject\x18\x02 \x01(\tR\aproject\"\x16\n" +
+	"\x14PauseProjectResponse\"M\n" +
+	"\x14ResumeProjectRequest\x12\x1b\n" +
+	"\tfolder_id\x18\x01 \x01(\tR\bfolderId\x12\x18\n" +
+	"\aproject\x18\x02 \x01(\tR\aproject\"\x17\n" +
+	"\x15ResumeProjectResponse2\x80\x05\n" +
 	"\rFolderService\x12P\n" +
 	"\tAddFolder\x12 .psync.local.v1.AddFolderRequest\x1a!.psync.local.v1.AddFolderResponse\x12S\n" +
 	"\n" +
 	"JoinFolder\x12!.psync.local.v1.JoinFolderRequest\x1a\".psync.local.v1.JoinFolderResponse\x12V\n" +
 	"\vListFolders\x12\".psync.local.v1.ListFoldersRequest\x1a#.psync.local.v1.ListFoldersResponse\x12\\\n" +
 	"\rOptOutProject\x12$.psync.local.v1.OptOutProjectRequest\x1a%.psync.local.v1.OptOutProjectResponse\x12Y\n" +
-	"\fOptInProject\x12#.psync.local.v1.OptInProjectRequest\x1a$.psync.local.v1.OptInProjectResponseB\xc0\x01\n" +
+	"\fOptInProject\x12#.psync.local.v1.OptInProjectRequest\x1a$.psync.local.v1.OptInProjectResponse\x12Y\n" +
+	"\fPauseProject\x12#.psync.local.v1.PauseProjectRequest\x1a$.psync.local.v1.PauseProjectResponse\x12\\\n" +
+	"\rResumeProject\x12$.psync.local.v1.ResumeProjectRequest\x1a%.psync.local.v1.ResumeProjectResponseB\xc0\x01\n" +
 	"\x12com.psync.local.v1B\vFolderProtoP\x01ZCgithub.com/hugowetterberg/psync/internal/gen/psync/local/v1;localv1\xa2\x02\x03PLX\xaa\x02\x0ePsync.Local.V1\xca\x02\x0ePsync\\Local\\V1\xe2\x02\x1aPsync\\Local\\V1\\GPBMetadata\xea\x02\x10Psync::Local::V1b\x06proto3"
 
 var (
@@ -564,7 +750,7 @@ func file_psync_local_v1_folder_proto_rawDescGZIP() []byte {
 	return file_psync_local_v1_folder_proto_rawDescData
 }
 
-var file_psync_local_v1_folder_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_psync_local_v1_folder_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_psync_local_v1_folder_proto_goTypes = []any{
 	(*Folder)(nil),                // 0: psync.local.v1.Folder
 	(*AddFolderRequest)(nil),      // 1: psync.local.v1.AddFolderRequest
@@ -577,6 +763,10 @@ var file_psync_local_v1_folder_proto_goTypes = []any{
 	(*OptOutProjectResponse)(nil), // 8: psync.local.v1.OptOutProjectResponse
 	(*OptInProjectRequest)(nil),   // 9: psync.local.v1.OptInProjectRequest
 	(*OptInProjectResponse)(nil),  // 10: psync.local.v1.OptInProjectResponse
+	(*PauseProjectRequest)(nil),   // 11: psync.local.v1.PauseProjectRequest
+	(*PauseProjectResponse)(nil),  // 12: psync.local.v1.PauseProjectResponse
+	(*ResumeProjectRequest)(nil),  // 13: psync.local.v1.ResumeProjectRequest
+	(*ResumeProjectResponse)(nil), // 14: psync.local.v1.ResumeProjectResponse
 }
 var file_psync_local_v1_folder_proto_depIdxs = []int32{
 	0,  // 0: psync.local.v1.AddFolderResponse.folder:type_name -> psync.local.v1.Folder
@@ -587,13 +777,17 @@ var file_psync_local_v1_folder_proto_depIdxs = []int32{
 	5,  // 5: psync.local.v1.FolderService.ListFolders:input_type -> psync.local.v1.ListFoldersRequest
 	7,  // 6: psync.local.v1.FolderService.OptOutProject:input_type -> psync.local.v1.OptOutProjectRequest
 	9,  // 7: psync.local.v1.FolderService.OptInProject:input_type -> psync.local.v1.OptInProjectRequest
-	2,  // 8: psync.local.v1.FolderService.AddFolder:output_type -> psync.local.v1.AddFolderResponse
-	4,  // 9: psync.local.v1.FolderService.JoinFolder:output_type -> psync.local.v1.JoinFolderResponse
-	6,  // 10: psync.local.v1.FolderService.ListFolders:output_type -> psync.local.v1.ListFoldersResponse
-	8,  // 11: psync.local.v1.FolderService.OptOutProject:output_type -> psync.local.v1.OptOutProjectResponse
-	10, // 12: psync.local.v1.FolderService.OptInProject:output_type -> psync.local.v1.OptInProjectResponse
-	8,  // [8:13] is the sub-list for method output_type
-	3,  // [3:8] is the sub-list for method input_type
+	11, // 8: psync.local.v1.FolderService.PauseProject:input_type -> psync.local.v1.PauseProjectRequest
+	13, // 9: psync.local.v1.FolderService.ResumeProject:input_type -> psync.local.v1.ResumeProjectRequest
+	2,  // 10: psync.local.v1.FolderService.AddFolder:output_type -> psync.local.v1.AddFolderResponse
+	4,  // 11: psync.local.v1.FolderService.JoinFolder:output_type -> psync.local.v1.JoinFolderResponse
+	6,  // 12: psync.local.v1.FolderService.ListFolders:output_type -> psync.local.v1.ListFoldersResponse
+	8,  // 13: psync.local.v1.FolderService.OptOutProject:output_type -> psync.local.v1.OptOutProjectResponse
+	10, // 14: psync.local.v1.FolderService.OptInProject:output_type -> psync.local.v1.OptInProjectResponse
+	12, // 15: psync.local.v1.FolderService.PauseProject:output_type -> psync.local.v1.PauseProjectResponse
+	14, // 16: psync.local.v1.FolderService.ResumeProject:output_type -> psync.local.v1.ResumeProjectResponse
+	10, // [10:17] is the sub-list for method output_type
+	3,  // [3:10] is the sub-list for method input_type
 	3,  // [3:3] is the sub-list for extension type_name
 	3,  // [3:3] is the sub-list for extension extendee
 	0,  // [0:3] is the sub-list for field type_name
@@ -610,7 +804,7 @@ func file_psync_local_v1_folder_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_psync_local_v1_folder_proto_rawDesc), len(file_psync_local_v1_folder_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   11,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
