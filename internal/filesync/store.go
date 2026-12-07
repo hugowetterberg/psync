@@ -513,7 +513,11 @@ ORDER BY e.seq LIMIT ?`, project, after, limit)
 // its highest sequence number.
 func (s *store) changedProjects(ctx context.Context, after int64) (map[int64]int64, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT project, max(seq) FROM entry WHERE seq > ? GROUP BY project`, after)
+		// Without INDEXED BY, SQLite prefers walking a whole index
+		// that is already in project order over the range of entry_seq
+		// that holds the few changes there are.
+		`SELECT project, max(seq) FROM entry INDEXED BY entry_seq
+WHERE seq > ? GROUP BY project`, after)
 	if err != nil {
 		return nil, fmt.Errorf("find changed projects: %w", err)
 	}

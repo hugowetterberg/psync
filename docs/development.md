@@ -51,6 +51,14 @@ directories:
   for two copies, and keep its path short: sockets live there too, and a
   socket path is limited to 107 bytes.
 
+`go test ./internal/filesync -run '^$' -bench BenchmarkStatusLargeFolder`
+measures what the desktop app's polling costs the daemon:
+`GetSyncSummary` and `GetStatus` against two paired daemons sharing a
+folder of 151 projects and 100,000 files (`PSYNC_BENCH_FILES` scales it).
+Besides the time per call it reports `cpu-ms/op`, the CPU the whole
+process spent per call, which counts the work a call sets off in the
+background. Building the tree and the first sync take about a minute.
+
 `go test ./internal/watch` provokes a real inotify queue overflow by
 creating some 20,000 empty files in a temporary directory; `-short` skips
 it.
@@ -145,6 +153,14 @@ characters than `[A-Z0-9_]` turned into `_`, groups joined with `_`. So
 
 modernc.org/sqlite (pure Go), opened by `db.Open` with WAL, foreign keys, a
 10 s busy timeout and `BEGIN IMMEDIATE` transactions. Use `STRICT` tables.
+
+A query that runs often must not walk a whole table: `entry` holds a row
+for every file of every parent folder, hundreds of thousands of them on a
+real machine. Check new queries with `EXPLAIN QUERY PLAN` against a
+database of that size, and look for `SCAN` where a `SEARCH` was meant.
+The daemon never runs `ANALYZE`, so SQLite picks indexes without
+statistics; where it picks badly, pin the index with `INDEXED BY`, as
+`store.changedProjects` does.
 
 ### Migrations
 
