@@ -342,13 +342,16 @@ func TestTrashAndLargeFilesOverMCP(t *testing.T) {
 	must(t, os.Remove(b.path("notes.txt")))
 	call[mcpserver.SyncStatus](b, "sync_status", map[string]any{"path": b.path(""), "wait_seconds": 20})
 
+	// The trash record is committed after the file has moved there.
+	var trash mcpserver.TrashList
+
 	eventually(t, "a deletes notes.txt", func() bool {
 		_, ok := a.read("notes.txt")
+		trash = call[mcpserver.TrashList](a, "list_trash", map[string]any{"path": a.path("notes.txt")})
 
-		return !ok
+		return !ok && len(trash.Items) > 0
 	})
 
-	trash := call[mcpserver.TrashList](a, "list_trash", map[string]any{"path": a.path("notes.txt")})
 	if len(trash.Items) != 1 || trash.Items[0].Reason != "deleted" || trash.Items[0].Peer == nil ||
 		trash.Items[0].Peer.ID != b.ID() {
 		t.Fatalf("trash = %+v", trash.Items)
