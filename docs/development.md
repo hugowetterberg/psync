@@ -16,6 +16,11 @@ gofmt -l .            # must print nothing
 `golangci-lint run` does not check formatting, so a file can pass it
 unformatted; `gofmt -l .` is the check that catches it.
 
+GitHub Actions runs them on every push: `.github/workflows/test.yaml` the
+pure-Go build of the daemon and `go test ./...`, and `lint.yaml`
+golangci-lint (pinned to v2.15, with its default linters) and the
+formatting check.
+
 `CGO_ENABLED=0 go build -o /dev/null ./cmd/psync` must keep working: the
 daemon and CLI are pure Go. Only `cmd/psync-app` (the desktop app) may use
 cgo, and nothing under `cmd/psync` may import it or its GUI dependencies.
