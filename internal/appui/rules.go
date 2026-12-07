@@ -7,262 +7,113 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 	"github.com/hugowetterberg/psync/internal/app"
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 )
 
-// --- Large-file approvals ---------------------------------------------
-
-type largeView struct {
-	u       *UI
-	item    *container.TabItem
-	list    *picker[*localv1.PendingLargeFile]
-	limit   *widget.Label
-	pattern *widget.Entry
-	exact   *widget.Button
-	byPat   *widget.Button
-}
-
-func newLargeView(u *UI) *largeView {
-	v := largeView{u: u, limit: widget.NewLabel(""), pattern: widget.NewEntry()}
-	v.limit.Wrapping = fyne.TextWrapWord
-	v.pattern.SetPlaceHolder("Pattern in the selected file's project, such as data/*.parquet")
-
-	v.list = newPicker(func(f *localv1.PendingLargeFile) string {
-		return fmt.Sprintf("%s/%s — %s", f.GetProject(), f.GetPath(), size(f.GetSize()))
-	}, func(f *localv1.PendingLargeFile) string {
-		return f.GetFolderId() + "/" + f.GetProject() + "/" + f.GetPath()
-	}, func(_ *localv1.PendingLargeFile, ok bool) {
-		enable(v.exact, ok)
-		enable(v.byPat, ok)
-	})
-
-	v.exact = widget.NewButton("Approve this file", func() {
-		f, ok := v.list.Selected()
-		if !ok {
-			return
-		}
-
-		u.act(func(ctx context.Context, s *app.Session) error {
-			_, err := s.ApproveLargeFile(ctx, f)
-
-			return err //nolint:wrapcheck // described by app.Describe
-		})
-	})
-
-	v.byPat = widget.NewButton("Approve pattern", func() {
-		f, ok := v.list.Selected()
-		pattern := strings.TrimSpace(v.pattern.Text)
-
-		if !ok || pattern == "" {
-			return
-		}
-
-		u.act(func(ctx context.Context, s *app.Session) error {
-			_, err := s.ApproveLargeFiles(ctx, f.GetFolderId(), f.GetProject(), pattern)
-			if err == nil {
-				v.u.do(func() { v.pattern.SetText("") })
-			}
-
-			return err //nolint:wrapcheck // described by app.Describe
-		})
-	})
-
-	v.exact.Disable()
-	v.byPat.Disable()
-
-	bottom := container.NewVBox(
-		container.NewHBox(v.exact),
-		container.NewBorder(nil, nil, nil, v.byPat, v.pattern),
-	)
-
-	v.item = container.NewTabItem(TabLarge, container.NewBorder(v.limit, bottom, nil, nil, v.list.List))
-
-	return &v
-}
-
-func (v *largeView) tab() *container.TabItem { return v.item }
-
-func (v *largeView) load(ctx context.Context, s *app.Session) (func(), error) {
-	files, limit, err := s.PendingLargeFiles(ctx)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // described by app.Describe
-	}
-
-	return func() {
-		v.limit.SetText(fmt.Sprintf("Files over %s are synced only once approved. "+
-			"An approval also covers later versions, and new files that match.", size(limit)))
-		v.list.set(files)
-	}, nil
-}
-
-// --- Rules and their history ------------------------------------------
-
-type rulesView struct {
-	u    *UI
-	item *container.TabItem
-	list *picker[*localv1.Rule]
-	hist *picker[*localv1.RuleChange]
-
-	kind, tier      *widget.Select
-	folder, project *widget.Entry
-	pattern         *widget.Entry
-	edit            *widget.Entry
-	save, del, undo *widget.Button
-}
-
-var (
-	kindNames = map[localv1.RuleKind]string{
-		localv1.RuleKind_RULE_KIND_IGNORE:  "ignore",
-		localv1.RuleKind_RULE_KIND_DEMOTE:  "demote",
-		localv1.RuleKind_RULE_KIND_APPROVE: "approve",
-	}
-	tierNames = map[localv1.RuleTier]string{
-		localv1.RuleTier_RULE_TIER_GLOBAL:  "global",
-		localv1.RuleTier_RULE_TIER_PARENT:  "parent folder",
-		localv1.RuleTier_RULE_TIER_PROJECT: "project",
-	}
-	actionNames = map[localv1.RuleAction]string{
-		localv1.RuleAction_RULE_ACTION_ADD:    "added",
-		localv1.RuleAction_RULE_ACTION_EDIT:   "edited",
-		localv1.RuleAction_RULE_ACTION_DELETE: "deleted",
-		localv1.RuleAction_RULE_ACTION_UNDO:   "undid",
-	}
+// Rule kinds as the rules panel offers them.
+const (
+	kindIgnore  = "Ignore"
+	kindDemote  = "Poll instead of watch"
+	kindApprove = "Approve large files"
 )
 
-func ruleScope(tier localv1.RuleTier, folderID, project string) string {
-	switch tier {
-	case localv1.RuleTier_RULE_TIER_PARENT:
-		return folderID
-	case localv1.RuleTier_RULE_TIER_PROJECT:
-		return folderID + "/" + project
-	case localv1.RuleTier_RULE_TIER_GLOBAL, localv1.RuleTier_RULE_TIER_UNSPECIFIED:
-	}
-
-	return "global"
+var kindLabels = map[localv1.RuleKind]string{
+	localv1.RuleKind_RULE_KIND_IGNORE:  kindIgnore,
+	localv1.RuleKind_RULE_KIND_DEMOTE:  kindDemote,
+	localv1.RuleKind_RULE_KIND_APPROVE: kindApprove,
 }
 
-func newRulesView(u *UI) *rulesView {
-	v := rulesView{u: u}
+// kindGroups are the headings rules are grouped under, in order.
+var kindGroups = []struct {
+	kind  localv1.RuleKind
+	title string
+}{
+	{localv1.RuleKind_RULE_KIND_IGNORE, "Ignored"},
+	{localv1.RuleKind_RULE_KIND_DEMOTE, "Polled instead of watched"},
+	{localv1.RuleKind_RULE_KIND_APPROVE, "Approved large files"},
+}
 
-	v.list = newPicker(func(r *localv1.Rule) string {
-		return fmt.Sprintf("%-7s %s  %s", kindNames[r.GetKind()],
-			ruleScope(r.GetTier(), r.GetFolderId(), r.GetProject()), r.GetPattern())
-	}, (*localv1.Rule).GetId, func(r *localv1.Rule, ok bool) {
-		if ok {
-			v.edit.SetText(r.GetPattern())
-		} else {
-			v.edit.SetText("")
-		}
+// rulesPanel shows and edits the rules of one scope, global, a parent
+// folder or a project, which the page it sits on decides; the rules the
+// scope inherits are listed under it, folded. It is used on the UI
+// goroutine apart from load.
+type rulesPanel struct {
+	u   *UI
+	obj fyne.CanvasObject
 
-		enable(v.save, ok)
-		enable(v.del, ok)
-	})
+	tier              localv1.RuleTier
+	folderID, project string
 
-	v.hist = newPicker(func(c *localv1.RuleChange) string {
-		snap := c.GetAfter()
-		if snap == nil {
-			snap = c.GetBefore()
-		}
+	title     *widget.Label
+	pattern   *widget.Entry
+	kind      *widget.Select
+	add       *widget.Button
+	own       *fyne.Container
+	inherited *fyne.Container
+	accordion *widget.Accordion
 
-		who := c.GetActor()
-		if c.GetFromPeer() {
-			who = "peer " + shortID(c.GetActor())
-		}
+	// rules are the scope's own rules on screen.
+	rules []*localv1.Rule
+}
 
-		line := fmt.Sprintf("%s  %s %s %s %q", when(c.GetAt().AsTime()), who,
-			actionNames[c.GetAction()], kindNames[snap.GetKind()], snap.GetPattern())
-		if c.GetUndoneBy() != 0 {
-			line += " (undone)"
-		}
+func newRulesPanel(u *UI, tier localv1.RuleTier) *rulesPanel {
+	r := rulesPanel{
+		u: u, tier: tier, title: subheading("Rules"), pattern: widget.NewEntry(),
+		own: container.NewVBox(), inherited: container.NewVBox(), accordion: widget.NewAccordion(),
+	}
+	r.pattern.SetPlaceHolder("Pattern, like /build or *.log")
+	r.pattern.OnSubmitted = func(string) { r.addRule() }
 
-		return line
-	}, func(c *localv1.RuleChange) string { return fmt.Sprint(c.GetId()) },
-		func(c *localv1.RuleChange, ok bool) { enable(v.undo, ok && app.Undoable(c)) })
+	kinds := []string{kindIgnore, kindDemote}
+	if tier == localv1.RuleTier_RULE_TIER_PROJECT {
+		kinds = append(kinds, kindApprove)
+	}
 
-	v.kind = widget.NewSelect([]string{"ignore", "demote", "approve"}, nil)
-	v.kind.SetSelected("ignore")
-	v.tier = widget.NewSelect([]string{"global", "parent folder", "project"}, nil)
-	v.tier.SetSelected("global")
-	v.folder = widget.NewEntry()
-	v.folder.SetPlaceHolder("parent folder ID or path")
-	v.project = widget.NewEntry()
-	v.project.SetPlaceHolder("project")
-	v.pattern = widget.NewEntry()
-	v.pattern.SetPlaceHolder("gitignore-syntax pattern")
+	r.kind = widget.NewSelect(kinds, nil)
+	r.kind.SetSelected(kindIgnore)
 
-	add := widget.NewButton("Add rule", func() {
-		kind, tier := lookup(kindNames, v.kind.Selected), lookup(tierNames, v.tier.Selected)
-		scope := &localv1.RuleScope{Tier: tier, Folder: v.folder.Text, Project: v.project.Text}
-		pattern := v.pattern.Text
+	r.add = widget.NewButton("Add", r.addRule)
+	r.add.Importance = widget.HighImportance
 
-		u.act(func(ctx context.Context, s *app.Session) error {
-			_, err := s.AddRule(ctx, kind, scope, pattern)
-			if err == nil {
-				v.u.do(func() { v.pattern.SetText("") })
-			}
+	form := container.NewBorder(nil, nil, nil, container.NewHBox(r.kind, r.add), r.pattern)
 
-			return err //nolint:wrapcheck // described by app.Describe
-		})
-	})
-
-	v.edit = widget.NewEntry()
-
-	v.save = widget.NewButton("Save", func() {
-		r, ok := v.list.Selected()
-		pattern := v.edit.Text
-
-		if !ok {
-			return
-		}
-
-		u.act(func(ctx context.Context, s *app.Session) error {
-			_, err := s.EditRule(ctx, r.GetId(), pattern)
-
-			return err //nolint:wrapcheck // described by app.Describe
-		})
-	})
-
-	v.del = widget.NewButton("Delete", func() {
-		r, ok := v.list.Selected()
-		if !ok {
-			return
-		}
-
-		u.act(func(ctx context.Context, s *app.Session) error { return s.DeleteRule(ctx, r.GetId()) })
-	})
-
-	v.undo = widget.NewButton("Undo this change", func() {
-		c, ok := v.hist.Selected()
-		if !ok {
-			return
-		}
-
-		u.act(func(ctx context.Context, s *app.Session) error {
-			_, err := s.UndoRuleChange(ctx, c.GetId())
-
-			return err //nolint:wrapcheck // described by app.Describe
-		})
-	})
-
-	v.save.Disable()
-	v.del.Disable()
-	v.undo.Disable()
-
-	form := container.NewVBox(
-		container.NewGridWithColumns(4, v.kind, v.tier, v.folder, v.project),
-		container.NewBorder(nil, nil, nil, add, v.pattern),
-		container.NewBorder(nil, nil, widget.NewLabel("Selected:"), container.NewHBox(v.save, v.del), v.edit),
+	r.obj = container.NewVBox(
+		panel(container.NewVBox(r.title, form, r.own)),
+		r.inherited,
 	)
 
-	rules := container.NewBorder(nil, form, nil, nil, v.list.List)
-	history := container.NewBorder(widget.NewLabelWithStyle("History: changes made here, over MCP and by peers",
-		fyne.TextAlignLeading, fyne.TextStyle{Bold: true}), container.NewHBox(v.undo), nil, nil, v.hist.List)
+	return &r
+}
 
-	v.item = container.NewTabItem(TabRules, container.NewVSplit(rules, history))
+// setScope points the panel at a folder or a project.
+func (r *rulesPanel) setScope(folderID, project string) {
+	r.folderID, r.project = folderID, project
+}
 
-	return &v
+func (r *rulesPanel) scope() *localv1.RuleScope {
+	return &localv1.RuleScope{Tier: r.tier, Folder: r.folderID, Project: r.project}
+}
+
+func (r *rulesPanel) addRule() {
+	kind := lookup(kindLabels, r.kind.Selected)
+	scope := r.scope()
+	pattern := strings.TrimSpace(r.pattern.Text)
+
+	r.u.act(func(ctx context.Context, s *app.Session) error {
+		rule, err := s.AddRule(ctx, kind, scope, pattern)
+		if err != nil {
+			return err //nolint:wrapcheck // described by app.Describe
+		}
+
+		r.u.do(func() { r.pattern.SetText("") })
+		r.u.ruleChanged(ctx, s, rule.GetId(), fmt.Sprintf("Added %s: %s", strings.ToLower(kindLabels[kind]), pattern))
+
+		return nil
+	})
 }
 
 func lookup[K comparable](m map[K]string, name string) K {
@@ -277,86 +128,243 @@ func lookup[K comparable](m map[K]string, name string) K {
 	return zero
 }
 
-func (v *rulesView) tab() *container.TabItem { return v.item }
+// inScope reports whether a rule belongs to a tier, folder and project.
+func inScope(rule *localv1.Rule, tier localv1.RuleTier, folderID, project string) bool {
+	if rule.GetTier() != tier {
+		return false
+	}
 
-func (v *rulesView) load(ctx context.Context, s *app.Session) (func(), error) {
-	list, err := s.Rules(ctx)
+	switch tier {
+	case localv1.RuleTier_RULE_TIER_PARENT:
+		return rule.GetFolderId() == folderID
+	case localv1.RuleTier_RULE_TIER_PROJECT:
+		return rule.GetFolderId() == folderID && rule.GetProject() == project
+	case localv1.RuleTier_RULE_TIER_GLOBAL, localv1.RuleTier_RULE_TIER_UNSPECIFIED:
+	}
+
+	return true
+}
+
+func (r *rulesPanel) load(ctx context.Context, s *app.Session, snap *snapshot) (func(), error) {
+	all, err := s.Rules(ctx)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // described by app.Describe
 	}
 
-	hist, err := s.RuleHistory(ctx, 200)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // described by app.Describe
+	return func() { r.set(all, snap) }, nil
+}
+
+// Patterns lists the patterns of the scope's own rules, for tests.
+func (r *rulesPanel) Patterns() []string {
+	out := make([]string, 0, len(r.rules))
+	for _, rule := range r.rules {
+		out = append(out, rule.GetPattern())
 	}
 
-	return func() {
-		v.list.set(list)
-		v.hist.set(hist)
-	}, nil
+	return out
 }
 
-// --- Trash -------------------------------------------------------------
+func (r *rulesPanel) set(all []*localv1.Rule, snap *snapshot) {
+	switch r.tier {
+	case localv1.RuleTier_RULE_TIER_PROJECT:
+		r.title.SetText("Rules for " + r.project)
+	case localv1.RuleTier_RULE_TIER_PARENT:
+		r.title.SetText("Rules for every project in " + folderName(snap.folder(r.folderID).GetPath()))
+	case localv1.RuleTier_RULE_TIER_GLOBAL, localv1.RuleTier_RULE_TIER_UNSPECIFIED:
+		r.title.SetText("Rules for every folder")
+	}
 
-type trashView struct {
-	u       *UI
-	item    *container.TabItem
-	list    *picker[*localv1.TrashItem]
-	restore *widget.Button
-	names   map[string]string
+	r.rules = nil
+
+	for _, rule := range all {
+		if inScope(rule, r.tier, r.folderID, r.project) {
+			r.rules = append(r.rules, rule)
+		}
+	}
+
+	names := snap.names()
+
+	r.own.Objects = nil
+
+	for _, g := range kindGroups {
+		var rows []fyne.CanvasObject
+
+		for _, rule := range r.rules {
+			if rule.GetKind() == g.kind {
+				rows = append(rows, r.ruleRow(rule, names, snap, true))
+			}
+		}
+
+		if len(rows) == 0 {
+			continue
+		}
+
+		r.own.Add(sectionLabel(g.title))
+		r.own.Objects = append(r.own.Objects, rows...)
+	}
+
+	if len(r.rules) == 0 {
+		r.own.Add(muted("No rules here yet."))
+	}
+
+	r.own.Refresh()
+	r.setInherited(all, names, snap)
 }
 
-func newTrashView(u *UI) *trashView {
-	v := trashView{u: u}
+// setInherited lists the wider scopes' rules, folded, each with a way to
+// where they are edited.
+func (r *rulesPanel) setInherited(all []*localv1.Rule, names map[string]string, snap *snapshot) {
+	type wider struct {
+		tier  localv1.RuleTier
+		title func(n int) string
+		edit  string
+		goTo  func()
+	}
 
-	v.list = newPicker(func(t *localv1.TrashItem) string {
-		p := t.GetProject()
-		if t.GetPath() != "" {
-			p += "/" + t.GetPath()
-		}
+	var scopes []wider
 
-		by := ""
-		if t.GetPeer() != "" {
-			by = " by " + nameOr(v.names[t.GetPeer()], shortID(t.GetPeer()))
-		}
+	if r.tier == localv1.RuleTier_RULE_TIER_PROJECT {
+		folderID := r.folderID
+		name := folderName(snap.folder(folderID).GetPath())
 
-		return fmt.Sprintf("%s — %s%s, %s, kept until %s", p, t.GetReason(), by, when(t.GetTrashed().AsTime()),
-			when(t.GetExpires().AsTime()))
-	}, (*localv1.TrashItem).GetId, func(_ *localv1.TrashItem, ok bool) { enable(v.restore, ok) })
-
-	v.restore = widget.NewButton("Restore", func() {
-		t, ok := v.list.Selected()
-		if !ok {
-			return
-		}
-
-		u.act(func(ctx context.Context, s *app.Session) error {
-			_, err := s.RestoreTrash(ctx, t.GetId())
-
-			return err //nolint:wrapcheck // described by app.Describe
+		scopes = append(scopes, wider{
+			tier:  localv1.RuleTier_RULE_TIER_PARENT,
+			title: func(n int) string { return plural(n, "rule", "rules") + " from the " + name + " folder" },
+			edit:  "Edit in folder",
+			goTo:  func() { r.u.ShowFolder(folderID) },
 		})
-	})
-	v.restore.Disable()
-
-	v.item = container.NewTabItem(TabTrash, container.NewBorder(
-		widget.NewLabel("Files peers deleted or overwrote, kept for 30 days. A restored file syncs to every peer."),
-		container.NewHBox(v.restore), nil, nil, v.list.List))
-
-	return &v
-}
-
-func (v *trashView) tab() *container.TabItem { return v.item }
-
-func (v *trashView) load(ctx context.Context, s *app.Session) (func(), error) {
-	items, err := s.Trash(ctx)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // described by app.Describe
 	}
 
-	names := peerNames(ctx, s)
+	if r.tier != localv1.RuleTier_RULE_TIER_GLOBAL {
+		scopes = append(scopes, wider{
+			tier:  localv1.RuleTier_RULE_TIER_GLOBAL,
+			title: func(n int) string { return plural(n, "global rule", "global rules") },
+			edit:  "Edit in Settings",
+			goTo:  func() { r.u.Show(PageGlobalRules) },
+		})
+	}
 
-	return func() {
-		v.names = names
-		v.list.set(items)
-	}, nil
+	open := map[string]bool{}
+	for _, it := range r.accordion.Items {
+		open[it.Title] = it.Open
+	}
+
+	var items []*widget.AccordionItem
+
+	for _, w := range scopes {
+		var rows []fyne.CanvasObject
+
+		for _, rule := range all {
+			if inScope(rule, w.tier, r.folderID, r.project) {
+				rows = append(rows, r.ruleRow(rule, names, snap, false))
+			}
+		}
+
+		if len(rows) == 0 {
+			continue
+		}
+
+		rows = append(rows, link(w.edit, w.goTo))
+
+		title := w.title(len(rows) - 1)
+		item := widget.NewAccordionItem(title, container.NewVBox(rows...))
+		item.Open = open[title]
+		items = append(items, item)
+	}
+
+	// A new accordion each time: Fyne's does not take its items being
+	// replaced.
+	r.accordion = widget.NewAccordion(items...)
+	r.accordion.MultiOpen = true
+
+	r.inherited.Objects = nil
+	if len(items) > 0 {
+		r.inherited.Objects = []fyne.CanvasObject{panel(r.accordion)}
+	}
+
+	r.inherited.Refresh()
+}
+
+// ruleRow is one rule: its pattern, who changed it last and when, and,
+// for the scope's own rules, a menu to edit or delete it.
+func (r *rulesPanel) ruleRow(rule *localv1.Rule, names map[string]string, snap *snapshot, own bool) fyne.CanvasObject {
+	who := actorName(rule.GetModifiedBy(), names)
+	note := muted(who + " · " + clock(rule.GetModified().AsTime(), snap.now))
+
+	if !own {
+		return fill(mono(rule.GetPattern()), muted(strings.ToLower(kindLabels[rule.GetKind()])), note)
+	}
+
+	var more *widget.Button
+
+	more = widget.NewButtonWithIcon("", theme.MoreHorizontalIcon(), func() {
+		menu := fyne.NewMenu("",
+			fyne.NewMenuItem("Edit…", func() { r.editRule(rule) }),
+			fyne.NewMenuItem("Delete", func() { r.deleteRule(rule) }),
+		)
+		widget.ShowPopUpMenuAtRelativePosition(menu, r.u.Window.Canvas(), fyne.NewPos(0, more.Size().Height), more)
+	})
+	more.Importance = widget.LowImportance
+
+	return fill(mono(rule.GetPattern()), note, more)
+}
+
+func (r *rulesPanel) editRule(rule *localv1.Rule) {
+	entry := widget.NewEntry()
+	entry.SetText(rule.GetPattern())
+
+	dialog.ShowForm("Edit rule", "Save", "Cancel",
+		[]*widget.FormItem{widget.NewFormItem("Pattern", entry)},
+		func(ok bool) {
+			if !ok {
+				return
+			}
+
+			pattern := entry.Text
+
+			r.u.act(func(ctx context.Context, s *app.Session) error {
+				_, err := s.EditRule(ctx, rule.GetId(), pattern)
+				if err != nil {
+					return err //nolint:wrapcheck // described by app.Describe
+				}
+
+				r.u.ruleChanged(ctx, s, rule.GetId(), "Changed the rule to "+pattern)
+
+				return nil
+			})
+		}, r.u.Window)
+}
+
+func (r *rulesPanel) deleteRule(rule *localv1.Rule) {
+	r.u.act(func(ctx context.Context, s *app.Session) error {
+		err := s.DeleteRule(ctx, rule.GetId())
+		if err != nil {
+			return err //nolint:wrapcheck // described by app.Describe
+		}
+
+		r.u.ruleChanged(ctx, s, rule.GetId(), "Deleted the rule "+rule.GetPattern())
+
+		return nil
+	})
+}
+
+// actorName names who made a change: "you" for this app, the CLI or MCP
+// by name, and a peer by its name.
+func actorName(actor string, names map[string]string) string {
+	switch actor {
+	case "":
+		return "unknown"
+	case app.Actor:
+		return "you"
+	case "cli":
+		return "the CLI"
+	case "mcp":
+		return "MCP"
+	}
+
+	if n, ok := names[actor]; ok {
+		return n
+	}
+
+	return shortID(actor)
 }

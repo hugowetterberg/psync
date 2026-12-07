@@ -7,46 +7,54 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 	"github.com/hugowetterberg/psync/internal/app"
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 )
 
+// peersView is Settings' devices: every peer by name and whether it is
+// online, pairing requests first. A device's details show what it needs
+// done; its fingerprint, addresses and admin access are under Advanced.
 type peersView struct {
 	u    *UI
-	item *container.TabItem
+	obj  fyne.CanvasObject
 	list *picker[*localv1.Peer]
 
+	name       *widget.Label
 	detail     *widget.Label
+	advanced   *widget.Label
 	grantAdmin *widget.Check
 	accept     *widget.Button
+	manage     *widget.Button
 	forget     *widget.Button
 	grant      *widget.Button
 	revoke     *widget.Button
+	right      *fyne.Container
 
 	addresses   *widget.Entry
 	probeResult *widget.Label
 	approve     *widget.Button
 	probed      *localv1.ProbePeerResponse
 	probedAddrs []string
+
+	snap *snapshot
 }
 
 func newPeersView(u *UI) *peersView {
-	v := peersView{u: u, detail: widget.NewLabel("Select a peer.")}
-	v.detail.Wrapping = fyne.TextWrapWord
+	v := peersView{
+		u: u, name: subheading(""), detail: wrapped(""), advanced: wrapped(""), snap: &snapshot{},
+	}
+	v.advanced.Selectable = true
 
 	v.list = newPicker(func(p *localv1.Peer) string {
-		line := fmt.Sprintf("%s (%s) — %s", nameOr(p.GetName(), "unnamed"), shortID(p.GetId()), peerState(p))
-		if p.GetAdmin() {
-			line += ", admin"
-		}
-
-		return line
+		return nameOr(p.GetName(), shortID(p.GetId())) + " — " + v.peerState(p)
 	}, (*localv1.Peer).GetId, func(p *localv1.Peer, ok bool) { v.show(p, ok) })
 
 	v.grantAdmin = widget.NewCheck("Also let it administer this machine", nil)
 
-	v.accept = widget.NewButton("Accept…", func() {
+	v.accept = highButton("Accept…", func() {
 		p, ok := v.list.Selected()
 		if !ok {
 			return
@@ -61,6 +69,12 @@ func newPeersView(u *UI) *peersView {
 		})
 	})
 
+	v.manage = widget.NewButton("Manage…", func() {
+		if p, ok := v.list.Selected(); ok {
+			u.manage(p.GetId())
+		}
+	})
+
 	v.forget = widget.NewButton("Forget", func() {
 		p, ok := v.list.Selected()
 		if !ok {
@@ -69,6 +83,7 @@ func newPeersView(u *UI) *peersView {
 
 		u.act(func(ctx context.Context, s *app.Session) error { return s.ForgetPeer(ctx, p.GetId()) })
 	})
+	v.forget.Importance = widget.DangerImportance
 
 	v.grant = widget.NewButton("Grant admin…", func() {
 		p, ok := v.list.Selected()
@@ -89,10 +104,10 @@ func newPeersView(u *UI) *peersView {
 	})
 
 	v.addresses = widget.NewEntry()
-	v.addresses.SetPlaceHolder("Addresses, separated by spaces: 192.168.1.20:8486 host.tailnet.ts.net:8486")
+	v.addresses.SetPlaceHolder("192.168.1.20:8486 host.tailnet.ts.net:8486")
 
-	v.probeResult = widget.NewLabel("")
-	v.probeResult.Wrapping = fyne.TextWrapWord
+	v.probeResult = wrapped("")
+	v.probeResult.Selectable = true
 
 	find := widget.NewButton("Find", func() {
 		addrs := strings.Fields(v.addresses.Text)
@@ -103,7 +118,7 @@ func newPeersView(u *UI) *peersView {
 		u.Go(func() { v.probe(addrs) })
 	})
 
-	v.approve = widget.NewButton("Approve…", func() {
+	v.approve = highButton("Approve…", func() {
 		probed, addrs := v.probed, v.probedAddrs
 		if probed == nil {
 			return
@@ -121,42 +136,56 @@ func newPeersView(u *UI) *peersView {
 		})
 	})
 
-	v.show(nil, false)
 	v.clearProbe()
 
-	add := widget.NewCard("Add a peer", "Its fingerprint is shown before it is pinned.",
-		container.NewVBox(
-			container.NewBorder(nil, nil, nil, find, v.addresses),
-			v.probeResult,
-			v.approve,
-		))
-
-	right := container.NewVBox(
-		v.detail,
-		v.grantAdmin,
-		container.NewHBox(v.accept, v.forget, v.grant, v.revoke),
-		add,
+	addForm := container.NewVBox(
+		muted("Give its addresses, separated by spaces. Its fingerprint is shown before it is pinned."),
+		container.NewBorder(nil, nil, nil, find, v.addresses),
+		v.probeResult,
+		container.NewHBox(v.approve),
 	)
 
-	split := container.NewHSplit(v.list.List, container.NewVScroll(right))
-	split.Offset = 0.4
+	add := widget.NewButtonWithIcon("Add device", theme.ContentAddIcon(), func() {
+		d := dialog.NewCustom("Add a device", "Close", addForm, u.Window)
+		d.Resize(fyne.NewSize(560, 320))
+		d.Show()
+	})
 
-	v.item = container.NewTabItem(TabPeers, split)
+	advanced := widget.NewAccordion(widget.NewAccordionItem("Advanced",
+		container.NewVBox(v.advanced, container.NewHBox(v.grant, v.revoke))))
+
+	v.right = container.NewVBox(
+		v.name,
+		v.detail,
+		v.grantAdmin,
+		container.NewHBox(v.accept, v.manage),
+		advanced,
+		widget.NewSeparator(),
+		container.NewHBox(v.forget),
+	)
+
+	left := container.NewBorder(nil, container.NewHBox(add), nil, nil, v.list.List)
+	placeholder := container.NewCenter(muted("Select a device to see how it is doing."))
+	split := container.NewHSplit(left, container.NewStack(placeholder,
+		container.NewVScroll(container.NewPadded(v.right))))
+	split.Offset = 0.38
+
+	v.obj = split
+	v.show(nil, false)
 
 	return &v
 }
 
-func (v *peersView) tab() *container.TabItem { return v.item }
+func (v *peersView) content() fyne.CanvasObject {
+	return v.obj
+}
 
-func (v *peersView) load(ctx context.Context, s *app.Session) (func(), error) {
-	peers, _, err := s.Peers(ctx)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // described by app.Describe
-	}
-
+func (v *peersView) load(_ context.Context, s *app.Session, snap *snapshot) (func(), error) {
 	remote := s.Target().Remote()
 
 	return func() {
+		v.snap = snap
+
 		// Admin is granted only on the machine itself.
 		if remote {
 			v.grantAdmin.SetChecked(false)
@@ -165,36 +194,59 @@ func (v *peersView) load(ctx context.Context, s *app.Session) (func(), error) {
 			v.grantAdmin.Enable()
 		}
 
-		v.list.set(peers)
+		v.list.set(snap.peers)
 
 		p, ok := v.list.Selected()
 		v.show(p, ok)
 	}, nil
 }
 
+// peerState is a peer's state in a few words.
+func (v *peersView) peerState(p *localv1.Peer) string {
+	switch p.GetState() {
+	case localv1.PeerState_PEER_STATE_PENDING:
+		return "waiting for approval here"
+	case localv1.PeerState_PEER_STATE_REQUESTED:
+		return "waiting for approval there"
+	case localv1.PeerState_PEER_STATE_PAIRED:
+		if p.GetNeedsUpgrade() {
+			return "needs an upgrade"
+		}
+
+		return onlineState(v.snap, p)
+	case localv1.PeerState_PEER_STATE_UNSPECIFIED:
+	}
+
+	return "unknown"
+}
+
 func (v *peersView) show(p *localv1.Peer, ok bool) {
 	remote := v.u.Target().Remote()
 
 	if !ok {
-		v.detail.SetText("Select a peer.")
-
-		for _, b := range []*widget.Button{v.accept, v.forget, v.grant, v.revoke} {
-			b.Disable()
-		}
+		v.right.Hide()
 
 		return
 	}
 
-	addrs := strings.Join(p.GetAddresses(), ", ")
-	if addrs == "" {
-		addrs = "none known"
+	v.right.Show()
+	v.name.SetText(nameOr(p.GetName(), "unnamed"))
+
+	text := strings.ToUpper(v.peerState(p)[:1]) + v.peerState(p)[1:] + "."
+
+	switch p.GetState() {
+	case localv1.PeerState_PEER_STATE_PENDING:
+		text += " Accept it once its fingerprint, under Advanced, matches psync peer list on that machine."
+	case localv1.PeerState_PEER_STATE_PAIRED:
+		if p.GetAdmin() {
+			text += " It may administer this machine."
+		}
+	case localv1.PeerState_PEER_STATE_REQUESTED, localv1.PeerState_PEER_STATE_UNSPECIFIED:
 	}
 
-	text := fmt.Sprintf("%s\nFingerprint: %s\nState: %s\nAddresses: %s\nLast seen: %s",
-		nameOr(p.GetName(), "unnamed"), p.GetId(), peerState(p), addrs, when(p.GetLastSeen().AsTime()))
-
 	if p.GetNeedsUpgrade() {
-		text += fmt.Sprintf("\nNeeds an upgrade: it speaks protocol %d–%d", p.GetProtocolMin(), p.GetProtocolMax())
+		text += fmt.Sprintf(" It speaks protocol %d–%d, which this machine does not.",
+			p.GetProtocolMin(), p.GetProtocolMax())
 	}
 
 	if p.GetLastError() != "" {
@@ -203,10 +255,41 @@ func (v *peersView) show(p *localv1.Peer, ok bool) {
 
 	v.detail.SetText(text)
 
-	enable(v.accept, p.GetState() == localv1.PeerState_PEER_STATE_PENDING)
+	addrs := strings.Join(p.GetAddresses(), ", ")
+	if addrs == "" {
+		addrs = "none known"
+	}
+
+	admin := "no"
+	if p.GetAdmin() {
+		admin = "yes"
+	}
+
+	v.advanced.SetText(fmt.Sprintf("Fingerprint: %s\nAddresses: %s\nLast seen: %s\nMay administer this machine: %s",
+		p.GetId(), addrs, when(p.GetLastSeen().AsTime()), admin))
+
+	pending := p.GetState() == localv1.PeerState_PEER_STATE_PENDING
+	paired := p.GetState() == localv1.PeerState_PEER_STATE_PAIRED
+
+	showIf(v.accept, pending)
+	showIf(v.grantAdmin, pending)
+	showIf(v.manage, paired && !remote)
+
+	enable(v.accept, pending)
+	enable(v.manage, paired && !remote)
 	enable(v.forget, true)
-	enable(v.grant, !remote && !p.GetAdmin() && p.GetState() == localv1.PeerState_PEER_STATE_PAIRED)
+	enable(v.grant, !remote && !p.GetAdmin() && paired)
 	enable(v.revoke, !remote && p.GetAdmin())
+
+	v.manage.SetText("Manage " + nameOr(p.GetName(), "it") + "…")
+}
+
+func showIf(o fyne.CanvasObject, on bool) {
+	if on {
+		o.Show()
+	} else {
+		o.Hide()
+	}
 }
 
 func (v *peersView) probe(addrs []string) {
@@ -235,20 +318,6 @@ func (v *peersView) clearProbe() {
 	v.probed, v.probedAddrs = nil, nil
 	v.probeResult.SetText("")
 	v.approve.Disable()
-}
-
-func peerState(p *localv1.Peer) string {
-	switch p.GetState() {
-	case localv1.PeerState_PEER_STATE_PENDING:
-		return "waiting for approval here"
-	case localv1.PeerState_PEER_STATE_REQUESTED:
-		return "waiting for approval there"
-	case localv1.PeerState_PEER_STATE_PAIRED:
-		return "paired"
-	case localv1.PeerState_PEER_STATE_UNSPECIFIED:
-	}
-
-	return "unknown"
 }
 
 func nameOr(name, fallback string) string {

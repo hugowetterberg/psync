@@ -51,16 +51,18 @@ func Start(ctx context.Context, a fyne.App, opts Options) *UI {
 	if desk, ok := a.(desktop.App); ok {
 		u.Window.SetCloseIntercept(u.Window.Hide)
 
-		StartTray(ctx, desk, app.NewMonitor(b, opts.PollInterval), func(tab string) {
+		StartTray(ctx, desk, app.NewMonitor(b, opts.PollInterval), func(page string) {
 			u.Window.Show()
 			u.Window.RequestFocus()
 
-			if tab != "" {
-				u.SetTargetLocal()
-				u.Show(tab)
+			if page == "" {
+				u.Go(u.Refresh)
+
+				return
 			}
 
-			u.Go(u.Refresh)
+			u.SetTargetLocal()
+			u.Show(page)
 		}, func(app.Tray) {
 			// What the tray noticed changed on this machine; the window
 			// shows it too.
@@ -129,10 +131,10 @@ func errNoSuchPeer(prefix string, n int) error { return noSuchPeerError{prefix: 
 
 // StartTray keeps the tray icon and menu in step with the monitor until
 // ctx ends. open is called from the menu, on the UI goroutine, with the
-// tab to show ("" for the current one); changed is called off it after
+// page to show ("" for the current one); changed is called off it after
 // every change.
 func StartTray(
-	ctx context.Context, desk desktop.App, m *app.Monitor, open func(tab string), changed func(app.Tray),
+	ctx context.Context, desk desktop.App, m *app.Monitor, open func(page string), changed func(app.Tray),
 ) {
 	desk.SetSystemTrayIcon(TrayIcon(app.TrayOffline))
 	desk.SetSystemTrayMenu(TrayMenu(app.TrayOf(nil, nil), open))

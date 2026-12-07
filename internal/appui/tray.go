@@ -35,27 +35,26 @@ func TrayIcon(s app.TrayState) fyne.Resource {
 }
 
 // TrayMenu is the tray's menu for a state. Open shows the main window,
-// optionally on a tab. Fyne adds Quit itself.
-func TrayMenu(t app.Tray, open func(tab string)) *fyne.Menu {
+// optionally on a page, one of the Page constants. Fyne adds Quit itself.
+func TrayMenu(t app.Tray, open func(page string)) *fyne.Menu {
 	title := fyne.NewMenuItem(t.Title(), func() { open("") })
 
 	items := []*fyne.MenuItem{title}
 
 	for _, line := range t.Lines() {
-		tab := ""
+		page := ""
 
 		switch {
 		case strings.Contains(line, "conflict"):
-			tab = TabConflicts
+			page = PageConflicts
 		case strings.Contains(line, "pairing request"), strings.Contains(line, "upgrade"):
-			tab = TabPeers
-		case strings.Contains(line, "large file"):
-			tab = TabLarge
-		case strings.Contains(line, "syncing"), strings.Contains(line, "folder"):
-			tab = TabProjects
+			page = PageDevices
+		case strings.Contains(line, "large file"), strings.Contains(line, "syncing"),
+			strings.Contains(line, "folder"):
+			page = PageHome
 		}
 
-		items = append(items, fyne.NewMenuItem(line, func() { open(tab) }))
+		items = append(items, fyne.NewMenuItem(line, func() { open(page) }))
 	}
 
 	items = append(items, fyne.NewMenuItemSeparator(), fyne.NewMenuItem("Open psync", func() { open("") }))

@@ -81,10 +81,42 @@ func newUI(t *testing.T, socket string) (*UI, func(func())) {
 	return u, onUI
 }
 
-// show selects a tab and waits for it to load.
-func show(u *UI, onUI func(func()), tab string) {
-	onUI(func() { u.Show(tab) })
+// show shows a page and waits for it to load.
+func show(u *UI, onUI func(func()), page string) {
+	onUI(func() { u.Show(page) })
 	u.Wait()
+}
+
+// choose picks a menu item and waits for what it started.
+func choose(t *testing.T, u *UI, onUI func(func()), it *fyne.MenuItem) {
+	t.Helper()
+
+	disabled := false
+
+	onUI(func() {
+		disabled = it.Disabled
+		if !disabled {
+			it.Action()
+		}
+	})
+
+	if disabled {
+		t.Fatalf("menu item %q is disabled", it.Label)
+	}
+
+	u.Wait()
+}
+
+// undoToast taps Undo on the toast and waits for the undo.
+func undoToast(t *testing.T, u *UI, onUI func(func())) {
+	t.Helper()
+
+	b := read(onUI, func() *widget.Button { return u.toastUndo })
+	if b == nil {
+		t.Fatal("no toast with Undo")
+	}
+
+	tap(t, u, onUI, b)
 }
 
 // tap taps a button and waits for what it started.
@@ -141,8 +173,9 @@ func read[T any](onUI func(func()), f func() T) T {
 }
 
 // TestWindow drives the window as a user would: approving a pairing
-// request with a click, then switching to the headless peer and changing
-// a rule there and undoing the change.
+// request with a click, then switching to the headless peer and adding
+// global rules there, undoing one from the toast and one from the
+// history.
 func TestWindow(t *testing.T) {
 	w, h := desk(t)
 	u, onUI := newUI(t, w.Config.SocketPath)
@@ -163,8 +196,8 @@ func TestWindow(t *testing.T) {
 		t.Fatalf("message: %s", m)
 	}
 
-	if s := read(onUI, func() string { return u.overview.summary.Text }); !strings.HasPrefix(s, "synced") {
-		t.Errorf("summary = %q", s)
+	if s := read(onUI, u.home.Title); s != "Everything is in sync" {
+		t.Errorf("home title = %q", s)
 	}
 
 	machines := read(onUI, func() []string { return u.machine.Options })
@@ -180,14 +213,16 @@ func TestWindow(t *testing.T) {
 	})
 	must(t, err)
 
-	show(u, onUI, TabPeers)
-	selectLine(t, u, onUI, u.peers.list, "waiting for approval here")
+	peers := u.settings.peers
 
-	if read(onUI, func() bool { return u.peers.grantAdmin.Disabled() || !u.peers.grant.Disabled() }) {
+	show(u, onUI, PageDevices)
+	selectLine(t, u, onUI, peers.list, "waiting for approval here")
+
+	if read(onUI, func() bool { return peers.grantAdmin.Disabled() || !peers.grant.Disabled() }) {
 		t.Error("granting admin is not offered as it should be on this machine")
 	}
 
-	tap(t, u, onUI, u.peers.accept)
+	tap(t, u, onUI, peers.accept)
 
 	if len(asked) != 1 || !strings.Contains(asked[0].Message, c.ID()) {
 		t.Fatalf("asked %+v", asked)
@@ -238,52 +273,78 @@ func TestWindow(t *testing.T) {
 		t.Fatalf("target = %s", u.Target())
 	}
 
-	if !read(onUI, u.peers.grantAdmin.Disabled) {
+	show(u, onUI, PageDevices)
+
+	if !read(onUI, peers.grantAdmin.Disabled) {
 		t.Error("granting admin is offered on a peer")
 	}
 
-	show(u, onUI, TabRules)
+	// A global rule on the headless peer, undone from the toast.
+	rules := u.settings.rules
+	headlessRules := func() []*localv1.Rule {
+		res, err := h.Client.Rules.ListRules(t.Context(), &localv1.ListRulesRequest{})
+		must(t, err)
+
+		return res.GetRules()
+	}
+
+	show(u, onUI, PageGlobalRules)
 
 	onUI(func() {
-		u.rules.kind.SetSelected("ignore")
-		u.rules.tier.SetSelected("global")
-		test.Type(u.rules.pattern, "*.bak")
+		rules.kind.SetSelected(kindIgnore)
+		test.Type(rules.pattern, "*.bak")
 	})
 
-	tap(t, u, onUI, read(onUI, func() *widget.Button { return findButton(t, u.rules.item.Content, "Add rule") }))
+	tap(t, u, onUI, rules.add)
 
-	rules, err := h.Client.Rules.ListRules(t.Context(), &localv1.ListRulesRequest{})
-	must(t, err)
-
-	if len(rules.GetRules()) != 1 || rules.GetRules()[0].GetPattern() != "*.bak" {
-		t.Fatalf("headless rules = %v (%s)", rules.GetRules(), message())
+	if r := headlessRules(); len(r) != 1 || r[0].GetPattern() != "*.bak" {
+		t.Fatalf("headless rules = %v (%s)", r, message())
 	}
 
-	selectLine(t, u, onUI, u.rules.hist, `app added ignore "*.bak"`)
-	tap(t, u, onUI, u.rules.undo)
-
-	rules, err = h.Client.Rules.ListRules(t.Context(), &localv1.ListRulesRequest{})
-	must(t, err)
-
-	if len(rules.GetRules()) != 0 {
-		t.Errorf("headless rules after undo = %v", rules.GetRules())
+	if p := read(onUI, rules.Patterns); len(p) != 1 || p[0] != "*.bak" {
+		t.Errorf("global rules listed = %q", p)
 	}
 
-	if n := read(onUI, u.rules.hist.Len); n != 2 {
+	undoToast(t, u, onUI)
+
+	if r := headlessRules(); len(r) != 0 {
+		t.Errorf("headless rules after undo = %v", r)
+	}
+
+	// Another, undone from the history.
+	onUI(func() { test.Type(rules.pattern, "*.tmp") })
+	tap(t, u, onUI, rules.add)
+
+	history := u.settings.history
+
+	show(u, onUI, PageHistory)
+
+	lines := read(onUI, history.Lines)
+	if len(lines) != 3 || !strings.Contains(lines[0], `you: added ignore "*.tmp" everywhere`) {
+		t.Fatalf("history = %q", lines)
+	}
+
+	tap(t, u, onUI, read(onUI, func() *widget.Button { return history.undo[0] }))
+
+	if r := headlessRules(); len(r) != 0 {
+		t.Errorf("headless rules after undoing from the history = %v", r)
+	}
+
+	if n := len(read(onUI, history.Lines)); n != 4 {
 		t.Errorf("history has %d lines", n)
 	}
 
-	// Every other view loads from the headless peer.
-	for _, tab := range []string{TabOverview, TabConflicts, TabLarge, TabTrash} {
-		show(u, onUI, tab)
+	// Every other page loads from the headless peer.
+	for _, page := range []string{PageConflicts, PageFolders, PageTrash, PageDiagnostics, PageHome} {
+		show(u, onUI, page)
 
 		if m := message(); m != "" {
-			t.Errorf("%s: %s", tab, m)
+			t.Errorf("%s: %s", page, m)
 		}
 	}
 
-	if s := read(onUI, func() string { return u.overview.summary.Text }); !strings.HasPrefix(s, "synced (headless") {
-		t.Errorf("headless summary = %q", s)
+	if s := read(onUI, func() string { return u.home.subtitle.Text }); !strings.HasPrefix(s, "headless") {
+		t.Errorf("headless subtitle = %q", s)
 	}
 }
 
@@ -405,7 +466,7 @@ func (d *fakeDesk) title() (string, string) {
 }
 
 // TestTray: the tray's icon and menu follow the daemon, and the menu
-// opens the window on the right tab.
+// opens the window on the right page.
 func TestTray(t *testing.T) {
 	_ = test.NewTempApp(t)
 	w, _ := desk(t)
@@ -447,7 +508,7 @@ func TestTray(t *testing.T) {
 
 	request.Action()
 
-	if tab := <-opened; tab != TabPeers {
+	if tab := <-opened; tab != PageDevices {
 		t.Errorf("opened %q", tab)
 	}
 
@@ -460,7 +521,7 @@ func TestTray(t *testing.T) {
 	})
 }
 
-// TestTrayMenuTabs: each line of the tray menu opens the tab that deals
+// TestTrayMenuTabs: each line of the tray menu opens the page that deals
 // with it.
 func TestTrayMenuTabs(t *testing.T) {
 	tray := app.TrayOf(&localv1.GetSyncSummaryResponse{
@@ -473,12 +534,12 @@ func TestTrayMenuTabs(t *testing.T) {
 	menu := TrayMenu(tray, func(tab string) { opened = tab })
 
 	want := map[string]string{
-		"1 conflict":                        TabConflicts,
-		"1 pairing request":                 TabPeers,
-		"1 large file waiting for approval": TabLarge,
-		"2 projects syncing":                TabProjects,
-		"1 parent folder missing":           TabProjects,
-		"1 parent folder in its first scan": TabProjects,
+		"1 conflict":                        PageConflicts,
+		"1 pairing request":                 PageDevices,
+		"1 large file waiting for approval": PageHome,
+		"2 projects syncing":                PageHome,
+		"1 parent folder missing":           PageHome,
+		"1 parent folder in its first scan": PageHome,
 	}
 
 	for _, it := range menu.Items {
@@ -513,17 +574,6 @@ func TestTrayIcons(t *testing.T) {
 	}
 }
 
-func findButton(t *testing.T, o fyne.CanvasObject, text string) *widget.Button {
-	t.Helper()
-
-	b := findButtonIn(o, text)
-	if b == nil {
-		t.Fatalf("no button %q", text)
-	}
-
-	return b
-}
-
 // findButtonIn looks for a button through containers and widgets'
 // renderers.
 func findButtonIn(o fyne.CanvasObject, text string) *widget.Button {
@@ -551,10 +601,11 @@ func findButtonIn(o fyne.CanvasObject, text string) *widget.Button {
 	return nil
 }
 
-// TestFolderViews drives the folder and project views: adding a folder
-// on the workstation, a refusal shown in the window, joining it on the
-// headless peer through remote admin, and the peer's projects with the
-// workstation's state, opting out after a confirmation and back in.
+// TestFolderViews drives the folder settings and the project page:
+// adding a folder on the workstation, a refusal shown in the window,
+// joining it on the headless peer through remote admin, and the peer's
+// project with the workstation's state, a project rule undone from the
+// toast, and opting out after a confirmation and back in.
 func TestFolderViews(t *testing.T) {
 	w, h := desk(t)
 	u, onUI := newUI(t, w.Config.SocketPath)
@@ -570,10 +621,12 @@ func TestFolderViews(t *testing.T) {
 
 	message := func() string { return read(onUI, func() string { return u.message.Text }) }
 
-	u.Refresh()
-	show(u, onUI, TabFolders)
+	folders := u.settings.folders
 
-	if read(onUI, u.folders.addChoose.Disabled) {
+	u.Refresh()
+	show(u, onUI, PageFolders)
+
+	if read(onUI, folders.addChoose.Disabled) {
 		t.Error("the folder dialog is not offered on this machine")
 	}
 
@@ -581,8 +634,8 @@ func TestFolderViews(t *testing.T) {
 	st := filepath.Join(t.TempDir(), "syncthing")
 	must(t, os.MkdirAll(filepath.Join(st, ".stfolder"), 0o755))
 
-	onUI(func() { u.folders.addPath.SetText(st) })
-	tap(t, u, onUI, u.folders.add)
+	onUI(func() { folders.addPath.SetText(st) })
+	tap(t, u, onUI, folders.add)
 
 	if m := message(); !strings.Contains(m, "syncthing still manages the folder") {
 		t.Errorf("message after adding a Syncthing folder = %q", m)
@@ -593,28 +646,34 @@ func TestFolderViews(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Join(root, "proj"), 0o755))
 	must(t, os.WriteFile(filepath.Join(root, "proj", "a.txt"), []byte("a"), 0o644))
 
-	onUI(func() { u.folders.addPath.SetText(root) })
-	tap(t, u, onUI, u.folders.add)
+	onUI(func() { folders.addPath.SetText(root) })
+	tap(t, u, onUI, folders.add)
 
 	if m := message(); m != "" {
 		t.Fatalf("message after adding: %s", m)
 	}
 
-	folders, err := w.Client.Folders.ListFolders(t.Context(), &localv1.ListFoldersRequest{})
+	listed, err := w.Client.Folders.ListFolders(t.Context(), &localv1.ListFoldersRequest{})
 	must(t, err)
 
-	if len(folders.GetFolders()) != 1 {
-		t.Fatalf("workstation folders = %v", folders.GetFolders())
+	if len(listed.GetFolders()) != 1 {
+		t.Fatalf("workstation folders = %v", listed.GetFolders())
 	}
 
-	id := folders.GetFolders()[0].GetFolderId()
+	id := listed.GetFolders()[0].GetFolderId()
 
-	if r := read(onUI, func() string { return u.folders.result.Text }); !strings.Contains(r, id) {
+	if r := read(onUI, func() string { return folders.result.Text }); !strings.Contains(r, id) {
 		t.Errorf("result = %q", r)
 	}
 
-	if n := read(onUI, u.folders.list.Len); n != 1 {
+	if n := read(onUI, folders.list.Len); n != 1 {
 		t.Errorf("%d folders listed", n)
+	}
+
+	// The sidebar lists the folder and its project.
+	if keys := read(onUI, func() []string { return u.nav.children(folderKey(id)) }); len(keys) != 1 ||
+		keys[0] != projectKey(id, "proj") {
+		t.Errorf("sidebar projects = %q", keys)
 	}
 
 	// On the headless peer, the workstation's folder is offered for
@@ -628,16 +687,18 @@ func TestFolderViews(t *testing.T) {
 		t.Fatalf("target = %s", u.Target())
 	}
 
-	if !read(onUI, u.folders.addChoose.Disabled) || !read(onUI, u.folders.joinChoose.Disabled) {
+	show(u, onUI, PageFolders)
+
+	if !read(onUI, folders.addChoose.Disabled) || !read(onUI, folders.joinChoose.Disabled) {
 		t.Error("the folder dialog is offered on a peer")
 	}
 
-	tap(t, u, onUI, u.folders.lookup)
+	tap(t, u, onUI, folders.lookup)
 
 	var line string
 
 	onUI(func() {
-		for _, o := range u.folders.shared.Options {
+		for _, o := range folders.shared.Options {
 			if strings.HasPrefix(o, id+" — "+root+" on This machine") {
 				line = o
 			}
@@ -645,63 +706,79 @@ func TestFolderViews(t *testing.T) {
 	})
 
 	if line == "" {
-		t.Fatalf("shared folders = %q", read(onUI, func() []string { return u.folders.shared.Options }))
+		t.Fatalf("shared folders = %q", read(onUI, func() []string { return folders.shared.Options }))
 	}
 
-	onUI(func() { u.folders.shared.SetSelected(line) })
+	onUI(func() { folders.shared.SetSelected(line) })
 
-	if got := read(onUI, func() string { return u.folders.joinID.Text }); got != id {
+	if got := read(onUI, func() string { return folders.joinID.Text }); got != id {
 		t.Fatalf("join ID = %q", got)
 	}
 
 	there := filepath.Join(t.TempDir(), "there")
 
-	onUI(func() { u.folders.joinPath.SetText(there) })
-	tap(t, u, onUI, u.folders.join)
+	onUI(func() { folders.joinPath.SetText(there) })
+	tap(t, u, onUI, folders.join)
 
 	if m := message(); m != "" {
 		t.Fatalf("message after joining: %s", m)
 	}
 
-	folders, err = h.Client.Folders.ListFolders(t.Context(), &localv1.ListFoldersRequest{})
+	listed, err = h.Client.Folders.ListFolders(t.Context(), &localv1.ListFoldersRequest{})
 	must(t, err)
 
-	if len(folders.GetFolders()) != 1 || folders.GetFolders()[0].GetFolderId() != id {
-		t.Fatalf("headless folders = %v", folders.GetFolders())
+	if len(listed.GetFolders()) != 1 || listed.GetFolders()[0].GetFolderId() != id {
+		t.Fatalf("headless folders = %v", listed.GetFolders())
 	}
 
-	// The headless peer's projects, with the workstation's state.
-	show(u, onUI, TabProjects)
+	// The headless peer's project, with the workstation's state.
+	p := u.project
 
-	row := func() int {
-		for i := range u.projects.Len() {
-			if u.projects.Cell(i, 1) == "proj" {
-				return i
-			}
-		}
-
-		return -1
-	}
+	onUI(func() { u.ShowProject(id, "proj", false) })
+	u.Wait()
 
 	eventually(t, "the project is in sync with the workstation", func() bool {
 		u.Refresh()
 
 		return read(onUI, func() bool {
-			i := row()
+			lines := p.PeerLines()
 
-			return i >= 0 && u.projects.Cell(i, 5) == "workstation (in sync)" &&
-				u.projects.Cell(i, 0) == there && u.projects.Cell(i, 6) == "0"
+			return len(lines) == 1 && lines[0] == "workstation (in sync)" &&
+				p.folderLink.Text == filepath.Base(there)
 		})
 	})
 
-	onUI(func() { u.projects.table.Select(widget.TableCellID{Row: row(), Col: 0}) })
+	// A project rule, undone from the toast.
+	onUI(func() { u.ShowProject(id, "proj", true) })
+	u.Wait()
 
-	if read(onUI, u.projects.optOut.Disabled) || !read(onUI, u.projects.optIn.Disabled) {
+	onUI(func() { test.Type(p.rules.pattern, "*.log") })
+	tap(t, u, onUI, p.rules.add)
+
+	res, err := h.Client.Rules.ListRules(t.Context(), &localv1.ListRulesRequest{})
+	must(t, err)
+
+	if r := res.GetRules(); len(r) != 1 || r[0].GetProject() != "proj" ||
+		r[0].GetTier() != localv1.RuleTier_RULE_TIER_PROJECT {
+		t.Fatalf("headless rules = %v (%s)", r, message())
+	}
+
+	if got := read(onUI, p.rules.Patterns); len(got) != 1 || got[0] != "*.log" {
+		t.Errorf("project rules listed = %q", got)
+	}
+
+	undoToast(t, u, onUI)
+
+	if got := read(onUI, p.rules.Patterns); len(got) != 0 {
+		t.Errorf("project rules listed after undo = %q", got)
+	}
+
+	if read(onUI, func() bool { return p.optOut.Disabled }) || !read(onUI, func() bool { return p.optIn.Disabled }) {
 		t.Fatal("opting out is not offered for a synced project")
 	}
 
 	// Declined: nothing moves.
-	tap(t, u, onUI, u.projects.optOut)
+	choose(t, u, onUI, p.optOut)
 
 	if len(asked) != 1 || !strings.Contains(asked[0].Message, "trash") || asked[0].Action != "Opt out" {
 		t.Fatalf("asked %+v", asked)
@@ -713,27 +790,23 @@ func TestFolderViews(t *testing.T) {
 
 	answer = true
 
-	tap(t, u, onUI, u.projects.optOut)
+	choose(t, u, onUI, p.optOut)
 
 	if _, err := os.Stat(filepath.Join(there, "proj")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the project is still there after opting out: %v", err)
 	}
 
-	if s := read(onUI, func() string { return u.projects.Cell(row(), 2) }); s != "opted out" {
+	if s := read(onUI, p.State); s != "opted out" {
 		t.Errorf("state after opting out = %q (%s)", s, message())
 	}
 
-	if read(onUI, u.projects.optIn.Disabled) {
-		t.Fatal("opting in is not offered for an opted-out project")
-	}
-
-	tap(t, u, onUI, u.projects.optIn)
+	choose(t, u, onUI, p.optIn)
 
 	if _, err := os.Stat(filepath.Join(there, "proj", "a.txt")); err != nil {
 		t.Errorf("not restored after opting in: %v", err)
 	}
 
-	if s := read(onUI, func() string { return u.projects.Cell(row(), 2) }); s == "opted out" {
+	if s := read(onUI, p.State); s == "opted out" {
 		t.Error("still opted out after opting in")
 	}
 }

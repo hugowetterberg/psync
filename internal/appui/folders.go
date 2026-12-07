@@ -3,8 +3,6 @@ package appui
 import (
 	"context"
 	"fmt"
-	"strings"
-	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -14,17 +12,11 @@ import (
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 )
 
-// Tab titles of the folder views.
-const (
-	TabFolders  = "Folders"
-	TabProjects = "Projects"
-)
-
-// --- Folders: list, add, join ------------------------------------------
-
+// foldersView is Settings' list of parent folders, with adding a folder
+// and joining one that other machines have.
 type foldersView struct {
 	u    *UI
-	item *container.TabItem
+	obj  fyne.CanvasObject
 	list *picker[*localv1.Folder]
 
 	detail *widget.Label
@@ -150,14 +142,16 @@ func newFoldersView(u *UI) *foldersView {
 	split := container.NewHSplit(v.list.List, container.NewVScroll(right))
 	split.Offset = 0.4
 
-	v.item = container.NewTabItem(TabFolders, split)
+	v.obj = split
 
 	return &v
 }
 
-func (v *foldersView) tab() *container.TabItem { return v.item }
+func (v *foldersView) content() fyne.CanvasObject {
+	return v.obj
+}
 
-func (v *foldersView) load(ctx context.Context, s *app.Session) (func(), error) {
+func (v *foldersView) load(ctx context.Context, s *app.Session, _ *snapshot) (func(), error) {
 	folders, err := s.Folders(ctx)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // described by app.Describe
@@ -264,199 +258,4 @@ func (v *foldersView) setFound(t app.Target, found []app.SharedFolder, note stri
 	v.shared.ClearSelected()
 	v.shared.SetOptions(options)
 	v.sharedNote.SetText(note)
-}
-
-// --- Projects: state, peers, opting out ---------------------------------
-
-// projectColumns are the projects table's columns, psync status's.
-var projectColumns = []struct {
-	title string
-	width float32
-}{
-	{"Folder", 180}, {"Project", 160}, {"State", 80}, {"Since", 80},
-	{"Next scan", 80}, {"Peers", 260}, {"Conflicts", 70},
-}
-
-type projectsView struct {
-	u     *UI
-	item  *container.TabItem
-	table *widget.Table
-
-	rows     []app.Project
-	now      time.Time
-	selected int
-
-	detail *widget.Label
-	optOut *widget.Button
-	optIn  *widget.Button
-}
-
-func newProjectsView(u *UI) *projectsView {
-	v := projectsView{u: u, selected: -1, detail: widget.NewLabel("")}
-	v.detail.Wrapping = fyne.TextWrapWord
-
-	v.table = widget.NewTable(
-		func() (int, int) { return len(v.rows), len(projectColumns) },
-		func() fyne.CanvasObject {
-			l := widget.NewLabel("")
-			l.Truncation = fyne.TextTruncateEllipsis
-
-			return l
-		},
-		func(id widget.TableCellID, o fyne.CanvasObject) {
-			o.(*widget.Label).SetText(v.Cell(id.Row, id.Col))
-		},
-	)
-	v.table.ShowHeaderRow = true
-	v.table.CreateHeader = func() fyne.CanvasObject {
-		return widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	}
-	v.table.UpdateHeader = func(id widget.TableCellID, o fyne.CanvasObject) {
-		if id.Col >= 0 && id.Col < len(projectColumns) {
-			o.(*widget.Label).SetText(projectColumns[id.Col].title)
-		}
-	}
-
-	for i, c := range projectColumns {
-		v.table.SetColumnWidth(i, c.width)
-	}
-
-	v.table.OnSelected = func(id widget.TableCellID) {
-		v.selected = id.Row
-		v.show()
-	}
-	v.table.OnUnselected = func(widget.TableCellID) {
-		v.selected = -1
-		v.show()
-	}
-
-	v.optOut = widget.NewButton("Opt out…", func() {
-		p, ok := v.Selected()
-		if !ok {
-			return
-		}
-
-		u.act(func(ctx context.Context, s *app.Session) error {
-			return s.OptOutProject(ctx, p.FolderID, p.GetName(), u.Confirm) //nolint:wrapcheck // described by app.Describe
-		})
-	})
-
-	v.optIn = widget.NewButton("Opt in", func() {
-		p, ok := v.Selected()
-		if !ok {
-			return
-		}
-
-		u.act(func(ctx context.Context, s *app.Session) error {
-			return s.OptInProject(ctx, p.FolderID, p.GetName()) //nolint:wrapcheck // described by app.Describe
-		})
-	})
-
-	v.show()
-
-	bottom := container.NewVBox(v.detail, container.NewHBox(v.optOut, v.optIn))
-
-	v.item = container.NewTabItem(TabProjects, container.NewBorder(nil, bottom, nil, nil, v.table))
-
-	return &v
-}
-
-func (v *projectsView) tab() *container.TabItem { return v.item }
-
-func (v *projectsView) load(ctx context.Context, s *app.Session) (func(), error) {
-	rows, err := s.Projects(ctx)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // described by app.Describe
-	}
-
-	now := time.Now()
-
-	return func() { v.set(rows, now) }, nil
-}
-
-// set replaces the rows, keeping the selection on the same project.
-func (v *projectsView) set(rows []app.Project, now time.Time) {
-	prev, had := v.Selected()
-
-	v.rows, v.now = rows, now
-	v.selected = -1
-	v.table.UnselectAll()
-
-	if had {
-		for i, p := range rows {
-			if p.FolderID == prev.FolderID && p.GetName() == prev.GetName() {
-				v.table.Select(widget.TableCellID{Row: i, Col: 0})
-			}
-		}
-	}
-
-	v.table.Refresh()
-	v.show()
-}
-
-// Len is the number of projects listed.
-func (v *projectsView) Len() int { return len(v.rows) }
-
-// Cell is the text of a cell.
-func (v *projectsView) Cell(row, col int) string {
-	if row < 0 || row >= len(v.rows) {
-		return ""
-	}
-
-	p := v.rows[row]
-
-	switch col {
-	case 0:
-		if !p.Prepared {
-			return p.FolderPath + " (not available)"
-		}
-
-		return p.FolderPath
-	case 1:
-		return p.GetName()
-	case 2:
-		return app.ProjectStateName(p.GetState())
-	case 3:
-		return p.Since(v.now)
-	case 4:
-		return p.NextScan(v.now)
-	case 5:
-		return nameOr(strings.Join(p.PeerStates(), ", "), "-")
-	case 6:
-		return fmt.Sprint(p.GetOpenConflicts())
-	}
-
-	return ""
-}
-
-// Selected returns the selected project.
-func (v *projectsView) Selected() (app.Project, bool) {
-	if v.selected < 0 || v.selected >= len(v.rows) {
-		return app.Project{}, false
-	}
-
-	return v.rows[v.selected], true
-}
-
-func (v *projectsView) show() {
-	p, ok := v.Selected()
-	if !ok {
-		v.detail.SetText("Select a project.")
-		v.optOut.Disable()
-		v.optIn.Disable()
-
-		return
-	}
-
-	text := fmt.Sprintf("%s in %s (%s)\nPeers: %s",
-		p.GetName(), p.FolderPath, p.FolderID, nameOr(strings.Join(p.PeerStates(), ", "), "none"))
-	if !p.Prepared {
-		text += "\nThe folder has no .psync directory, as when its disk is not mounted: " +
-			"nothing in it is scanned or synced."
-	}
-
-	v.detail.SetText(text)
-
-	enable(v.optOut, !p.OptedOut())
-	enable(v.optIn, p.OptedOut())
 }

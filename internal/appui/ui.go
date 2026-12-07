@@ -1,9 +1,10 @@
-// Package appui is the desktop app's Fyne GUI: the main window with a view
-// for each thing the design gives the app to do, the machine selector for
-// managing headless peers, and the tray icon and menu. The logic lives in
-// internal/app; this package only lays it out. It imports Fyne but not
-// its GL driver (fyne.io/fyne/v2/app), so its tests run on Fyne's test
-// driver without a display; cmd/psync-app supplies the real app.
+// Package appui is the desktop app's Fyne GUI: the main window, with a
+// sidebar of Home and the parent folders and their projects, a page for
+// whatever is selected there, Settings for what is rarely needed, and the
+// tray icon and menu. The logic lives in internal/app; this package only
+// lays it out. It imports Fyne but not its GL driver
+// (fyne.io/fyne/v2/app), so its tests run on Fyne's test driver without a
+// display; cmd/psync-app supplies the real app.
 package appui
 
 import (
@@ -18,18 +19,41 @@ import (
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/widget"
 	"github.com/hugowetterberg/psync/internal/app"
+	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 )
 
 // callTimeout bounds every call to the daemon. Calls forwarded to a peer
 // that has gone away fail rather than hang.
 const callTimeout = 30 * time.Second
 
-// view is one tab of the window.
-type view interface {
-	tab() *container.TabItem
-	// load fetches what the view shows from s, and returns the function
-	// that puts it on screen, to be run on the UI goroutine.
-	load(ctx context.Context, s *app.Session) (func(), error)
+// toastTimeout is how long a toast stays up.
+const toastTimeout = 8 * time.Second
+
+// Pages the window can be asked to show by name, from the tray and from
+// links between pages. The settings pages are tabs of Settings.
+const (
+	PageHome        = "Home"
+	PageConflicts   = "Conflicts"
+	PageDevices     = "Devices"
+	PageFolders     = "Folders"
+	PageGlobalRules = "Global rules"
+	PageTrash       = "Trash"
+	PageHistory     = "Rule history"
+	PageDiagnostics = "Diagnostics"
+)
+
+// loader is something on screen that loads what it shows.
+type loader interface {
+	// load fetches what is shown from s, beyond the snapshot everything
+	// shares, and returns the function that puts it on screen, to be run
+	// on the UI goroutine.
+	load(ctx context.Context, s *app.Session, snap *snapshot) (func(), error)
+}
+
+// page is what the main area shows.
+type page interface {
+	loader
+	content() fyne.CanvasObject
 }
 
 // UI is the main window.
@@ -56,17 +80,27 @@ type UI struct {
 
 	machine *widget.Select
 	message *widget.Label
-	tabs    *container.AppTabs
+	main    *fyne.Container
+	nav     *sidebar
 
-	overview  *overviewView
-	folders   *foldersView
-	projects  *projectsView
+	// current is the page on screen and key its place in the sidebar;
+	// both are used on the UI goroutine.
+	current page
+	key     string
+	// overlay is a dialog that reloads with the page, if one is open.
+	overlay loader
+
+	home      *homePage
 	conflicts *conflictsView
-	peers     *peersView
-	large     *largeView
-	rules     *rulesView
-	trash     *trashView
-	views     []view
+	folder    *folderPage
+	project   *projectPage
+	settings  *settingsPage
+
+	// The toast on screen, its Undo button, and the timer that hides
+	// it; used on the UI goroutine.
+	toastPop   *widget.PopUp
+	toastUndo  *widget.Button
+	toastTimer *time.Timer
 }
 
 // New builds the main window for the daemon behind b. ctx bounds every
@@ -75,26 +109,10 @@ func New(ctx context.Context, a fyne.App, b *app.Backend) *UI {
 	u := UI{App: a, Backend: b, ctx: ctx, do: fyne.Do, doWait: fyne.DoAndWait}
 	u.Confirm = u.dialogConfirm
 
+	a.Settings().SetTheme(Theme{})
+
 	u.Window = a.NewWindow("psync")
-	u.Window.Resize(fyne.NewSize(1000, 680))
-
-	u.overview = newOverviewView(&u)
-	u.folders = newFoldersView(&u)
-	u.projects = newProjectsView(&u)
-	u.conflicts = newConflictsView(&u)
-	u.peers = newPeersView(&u)
-	u.large = newLargeView(&u)
-	u.rules = newRulesView(&u)
-	u.trash = newTrashView(&u)
-	u.views = []view{u.overview, u.folders, u.projects, u.conflicts, u.peers, u.large, u.rules, u.trash}
-
-	items := make([]*container.TabItem, 0, len(u.views))
-	for _, v := range u.views {
-		items = append(items, v.tab())
-	}
-
-	u.tabs = container.NewAppTabs(items...)
-	u.tabs.OnSelected = func(*container.TabItem) { u.Go(u.Refresh) }
+	u.Window.Resize(fyne.NewSize(1200, 760))
 
 	u.machine = widget.NewSelect(nil, func(label string) {
 		u.selectMachine(label)
@@ -103,11 +121,24 @@ func New(ctx context.Context, a fyne.App, b *app.Backend) *UI {
 
 	u.message = widget.NewLabel("")
 	u.message.Wrapping = fyne.TextWrapWord
+	u.message.Importance = widget.DangerImportance
 
-	refresh := widget.NewButton("Refresh", func() { u.Go(u.Refresh) })
+	u.home = newHomePage(&u)
+	u.conflicts = newConflictsView(&u)
+	u.folder = newFolderPage(&u)
+	u.project = newProjectPage(&u)
+	u.settings = newSettingsPage(&u)
+	u.nav = newSidebar(&u)
 
-	top := container.NewBorder(nil, nil, widget.NewLabel("Machine:"), refresh, u.machine)
-	u.Window.SetContent(container.NewBorder(top, u.message, nil, nil, u.tabs))
+	u.main = container.NewStack()
+
+	body := container.NewBorder(nil, u.message, nil, nil, u.main)
+	split := container.NewHSplit(u.nav.obj, body)
+	split.Offset = 0.22
+
+	u.Window.SetContent(split)
+
+	u.showPage(u.home, keyHome, false)
 
 	return &u
 }
@@ -125,7 +156,9 @@ func (u *UI) Go(fn func()) {
 }
 
 // Wait waits until every call started with Go has finished.
-func (u *UI) Wait() { u.wg.Wait() }
+func (u *UI) Wait() {
+	u.wg.Wait()
+}
 
 // Target is the machine the window manages.
 func (u *UI) Target() app.Target {
@@ -135,11 +168,14 @@ func (u *UI) Target() app.Target {
 	return u.target
 }
 
-// SetTarget switches the window to another machine and reloads it.
+// SetTarget switches the window to another machine, back to its Home,
+// and reloads it.
 func (u *UI) SetTarget(t app.Target) {
 	u.mu.Lock()
 	u.target = t
 	u.mu.Unlock()
+
+	u.doWait(func() { u.showPage(u.home, keyHome, false) })
 
 	u.Refresh()
 }
@@ -149,17 +185,138 @@ func (u *UI) session() *app.Session {
 	return u.Backend.Session(u.Target())
 }
 
-// Show selects the tab of a view by its title.
-func (u *UI) Show(title string) {
-	for _, it := range u.tabs.Items {
-		if it.Text == title {
-			u.tabs.Select(it)
-		}
+// Show shows a page by its name, one of the Page constants. Call it on
+// the UI goroutine.
+func (u *UI) Show(name string) {
+	switch name {
+	case PageHome:
+		u.showPage(u.home, keyHome, true)
+	case PageConflicts:
+		u.showPage(u.conflicts, keyConflicts, true)
+	case PageDevices, PageFolders, PageGlobalRules, PageTrash, PageHistory, PageDiagnostics:
+		u.settings.selectTab(name)
+		u.showPage(u.settings, keySettings, true)
 	}
 }
 
-// Refresh reloads the machine list and the current tab. Call it off the
-// UI goroutine.
+// ShowFolder shows a parent folder's page. Call it on the UI goroutine.
+func (u *UI) ShowFolder(folderID string) {
+	u.folder.set(folderID)
+	u.showPage(u.folder, folderKey(folderID), true)
+}
+
+// ShowProject shows a project's page, on its rules when rules is set.
+// Call it on the UI goroutine.
+func (u *UI) ShowProject(folderID, name string, rules bool) {
+	u.project.set(folderID, name, rules)
+	u.showPage(u.project, projectKey(folderID, name), true)
+}
+
+// showPage puts a page in the main area and, when load is set, loads it.
+func (u *UI) showPage(p page, key string, load bool) {
+	u.current, u.key = p, key
+	u.main.Objects = []fyne.CanvasObject{p.content()}
+	u.main.Refresh()
+	u.nav.highlight(key)
+
+	if load {
+		u.Go(u.Refresh)
+	}
+}
+
+// snapshot is what every page shares, loaded once per refresh.
+type snapshot struct {
+	target    app.Target
+	now       time.Time
+	report    *localv1.GetStatusResponse
+	demoted   []app.Demoted
+	summary   *localv1.GetSyncSummaryResponse
+	large     []*localv1.PendingLargeFile
+	limit     int64
+	peers     []*localv1.Peer
+	self      string
+	connected map[string]bool
+}
+
+func loadSnapshot(ctx context.Context, s *app.Session) (*snapshot, error) {
+	st, err := s.Status(ctx, false)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // described by app.Describe
+	}
+
+	sum, err := s.Summary(ctx)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // described by app.Describe
+	}
+
+	large, limit, err := s.PendingLargeFiles(ctx)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // described by app.Describe
+	}
+
+	peers, self, err := s.Peers(ctx)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // described by app.Describe
+	}
+
+	snap := snapshot{
+		target: s.Target(), now: time.Now(), report: st.Report, demoted: st.Demoted, summary: sum,
+		large: large, limit: limit, peers: peers, self: self, connected: make(map[string]bool),
+	}
+
+	for _, p := range st.Report.GetPeers() {
+		snap.connected[p.GetPeer().GetId()] = p.GetConnected()
+	}
+
+	return &snap, nil
+}
+
+// names maps the peers' IDs to their names.
+func (s *snapshot) names() map[string]string {
+	out := map[string]string{s.self: "this machine"}
+
+	for _, p := range s.peers {
+		out[p.GetId()] = nameOr(p.GetName(), shortID(p.GetId()))
+	}
+
+	return out
+}
+
+func (s *snapshot) folder(id string) *localv1.FolderStatus {
+	for _, f := range s.report.GetFolders() {
+		if f.GetFolderId() == id {
+			return f
+		}
+	}
+
+	return nil
+}
+
+func (s *snapshot) project(folderID, name string) *localv1.ProjectStatus {
+	for _, p := range s.folder(folderID).GetProjects() {
+		if p.GetName() == name {
+			return p
+		}
+	}
+
+	return nil
+}
+
+// largeIn lists the large files waiting for approval in a project.
+func (s *snapshot) largeIn(folderID, project string) []*localv1.PendingLargeFile {
+	var out []*localv1.PendingLargeFile
+
+	for _, f := range s.large {
+		if f.GetFolderId() == folderID && f.GetProject() == project {
+			out = append(out, f)
+		}
+	}
+
+	return out
+}
+
+// Refresh reloads the machine list, the sidebar and the page on screen.
+// Call it off the UI goroutine.
 func (u *UI) Refresh() {
 	ctx, cancel := context.WithTimeout(u.ctx, callTimeout)
 	defer cancel()
@@ -175,25 +332,43 @@ func (u *UI) Refresh() {
 
 	s := u.session()
 
-	var current view
+	snap, serr := loadSnapshot(ctx, s)
+	if serr != nil {
+		u.say(serr)
 
-	u.doWait(func() {
-		sel := u.tabs.Selected()
-
-		for _, v := range u.views {
-			if v.tab() == sel {
-				current = v
-			}
-		}
-	})
-
-	if current == nil {
 		return
 	}
 
-	apply, verr := current.load(ctx, s)
+	var (
+		current page
+		overlay loader
+	)
+
+	u.doWait(func() {
+		u.nav.set(snap)
+		current, overlay = u.current, u.overlay
+	})
+
+	apply, verr := current.load(ctx, s, snap)
 	if verr == nil {
-		u.do(apply)
+		u.do(func() {
+			// The page may have changed while it loaded.
+			if u.current == current {
+				apply()
+				// Lay the whole page out again: Fyne lays out only the
+				// containers whose objects changed, not their parents.
+				u.main.Refresh()
+			}
+		})
+	}
+
+	if overlay != nil {
+		applyOverlay, oerr := overlay.load(ctx, s, snap)
+		if oerr == nil {
+			u.do(applyOverlay)
+		} else if verr == nil {
+			verr = oerr
+		}
 	}
 
 	if err == nil {
@@ -203,7 +378,7 @@ func (u *UI) Refresh() {
 	u.say(err)
 }
 
-// say shows an error under the tabs, or clears it.
+// say shows an error under the page, or clears it.
 func (u *UI) say(err error) {
 	u.do(func() {
 		u.message.SetText(app.Describe(err))
@@ -211,7 +386,7 @@ func (u *UI) say(err error) {
 }
 
 // act runs an operation on the current machine off the UI goroutine,
-// shows its error if it fails, and reloads the view either way.
+// shows its error if it fails, and reloads the page either way.
 func (u *UI) act(fn func(ctx context.Context, s *app.Session) error) {
 	u.Go(func() {
 		ctx, cancel := context.WithTimeout(u.ctx, callTimeout)
@@ -225,6 +400,87 @@ func (u *UI) act(fn func(ctx context.Context, s *app.Session) error) {
 			u.say(err)
 		}
 	})
+}
+
+// ruleChanged shows a toast for a change to a rule, with Undo when the
+// change is found in the history. Call it off the UI goroutine.
+func (u *UI) ruleChanged(ctx context.Context, s *app.Session, ruleID, msg string) {
+	hist, err := s.RuleHistory(ctx, 20)
+	if err != nil {
+		u.toast(msg, nil)
+
+		return
+	}
+
+	for _, c := range hist {
+		if c.GetRuleId() != ruleID || !app.Undoable(c) {
+			continue
+		}
+
+		id := c.GetId()
+
+		u.toast(msg, func() {
+			u.act(func(ctx context.Context, s *app.Session) error {
+				_, err := s.UndoRuleChange(ctx, id)
+
+				return err //nolint:wrapcheck // described by app.Describe
+			})
+		})
+
+		return
+	}
+
+	u.toast(msg, nil)
+}
+
+// toast shows a short message at the foot of the window, with an Undo
+// button when undo is set. It goes by itself after a while. Call it from
+// any goroutine.
+func (u *UI) toast(msg string, undo func()) {
+	u.do(func() {
+		u.hideToast()
+
+		label := widget.NewLabel(msg)
+		row := container.NewHBox(label)
+
+		var pop *widget.PopUp
+
+		if undo != nil {
+			b := widget.NewButton("Undo", func() {
+				u.hideToast()
+				undo()
+			})
+			b.Importance = widget.HighImportance
+			row.Add(b)
+			u.toastUndo = b
+		}
+
+		pop = widget.NewPopUp(row, u.Window.Canvas())
+
+		size, area := pop.MinSize(), u.Window.Canvas().Size()
+		pop.ShowAtPosition(fyne.NewPos((area.Width-size.Width)/2, area.Height-size.Height-24))
+
+		u.toastPop = pop
+		u.toastTimer = time.AfterFunc(toastTimeout, func() {
+			u.do(func() {
+				if u.toastPop == pop {
+					u.hideToast()
+				}
+			})
+		})
+	})
+}
+
+func (u *UI) hideToast() {
+	if u.toastTimer != nil {
+		u.toastTimer.Stop()
+	}
+
+	if u.toastPop != nil {
+		u.toastPop.Hide()
+	}
+
+	u.toastPop, u.toastUndo, u.toastTimer = nil, nil, nil
 }
 
 func (u *UI) updateMachines() {
@@ -259,12 +515,7 @@ func machineLabel(t app.TargetInfo) string {
 		return t.Name
 	}
 
-	id := string(t.Target)
-	if len(id) > 12 {
-		id = id[:12]
-	}
-
-	label := fmt.Sprintf("%s (%s)", t.Name, id)
+	label := fmt.Sprintf("%s (%s)", t.Name, shortID(string(t.Target)))
 	if !t.Connected {
 		label += ", offline"
 	}
@@ -292,6 +543,12 @@ func (u *UI) selectMachine(label string) {
 	if changed {
 		u.Go(func() { u.SetTarget(t) })
 	}
+}
+
+// manage switches the window to a peer by its ID. Call it on the UI
+// goroutine.
+func (u *UI) manage(id string) {
+	u.Go(func() { u.SetTarget(app.Target(id)) })
 }
 
 // dialogConfirm asks with a dialog on the window. It is called off the UI

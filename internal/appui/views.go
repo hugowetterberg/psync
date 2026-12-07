@@ -14,99 +14,11 @@ import (
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 )
 
-// Tab titles.
-const (
-	TabOverview  = "Overview"
-	TabConflicts = "Conflicts"
-	TabPeers     = "Peers"
-	TabLarge     = "Large files"
-	TabRules     = "Rules"
-	TabTrash     = "Trash"
-)
-
-// --- Overview: summary, demoted directories, stale locks -------------
-
-type overviewView struct {
-	u       *UI
-	item    *container.TabItem
-	summary *widget.Label
-	demoted *picker[app.Demoted]
-	locks   *picker[*localv1.StaleLock]
-}
-
-func newOverviewView(u *UI) *overviewView {
-	v := overviewView{u: u, summary: widget.NewLabel("")}
-	v.summary.Wrapping = fyne.TextWrapWord
-
-	v.demoted = newPicker(func(d app.Demoted) string {
-		why := d.GetReason()
-
-		switch d.GetReason() {
-		case "rule":
-			why = "rule " + d.GetRule()
-		case "data-files":
-			why = fmt.Sprintf("%d data files", d.GetDataFiles())
-		case "watch-limit":
-			why = "the inotify watch limit was reached"
-		}
-
-		return fmt.Sprintf("%s/%s/%s — %s", d.FolderPath, d.Project, d.GetPath(), why)
-	}, func(d app.Demoted) string {
-		return d.FolderID + "/" + d.Project + "/" + d.GetPath()
-	}, func(app.Demoted, bool) {})
-
-	v.locks = newPicker(func(l *localv1.StaleLock) string {
-		return fmt.Sprintf("%s/%s/%s — since %s", l.GetFolderId(), l.GetProject(), l.GetPath(),
-			when(l.GetModified().AsTime()))
-	}, func(l *localv1.StaleLock) string {
-		return l.GetFolderId() + "/" + l.GetProject() + "/" + l.GetPath()
-	}, func(*localv1.StaleLock, bool) {})
-
-	lists := container.NewVSplit(
-		container.NewBorder(widget.NewLabelWithStyle(
-			"Demoted directories: polled every 5 minutes instead of watched",
-			fyne.TextAlignLeading, fyne.TextStyle{Bold: true}), nil, nil, nil, v.demoted.List),
-		container.NewBorder(widget.NewLabelWithStyle(
-			"Stale locks: psync never removes a lock; remove it once no git command runs",
-			fyne.TextAlignLeading, fyne.TextStyle{Bold: true}), nil, nil, nil, v.locks.List),
-	)
-
-	v.item = container.NewTabItem(TabOverview, container.NewBorder(v.summary, nil, nil, nil, lists))
-
-	return &v
-}
-
-func (v *overviewView) tab() *container.TabItem { return v.item }
-
-func (v *overviewView) load(ctx context.Context, s *app.Session) (func(), error) {
-	st, err := s.Status(ctx, true)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // described by app.Describe
-	}
-
-	sum, err := s.Summary(ctx)
-	if err != nil {
-		return nil, err //nolint:wrapcheck // described by app.Describe
-	}
-
-	tray := app.TrayOf(sum, nil)
-
-	text := fmt.Sprintf("%s (%s, version %s)\n%s",
-		strings.TrimPrefix(tray.Title(), "psync: "), st.Report.GetName(), st.Report.GetVersion(),
-		strings.Join(tray.Lines(), " · "))
-
-	return func() {
-		v.summary.SetText(text)
-		v.demoted.set(st.Demoted)
-		v.locks.set(st.StaleLocks)
-	}, nil
-}
-
 // --- Conflicts -------------------------------------------------------
 
 type conflictsView struct {
 	u        *UI
-	item     *container.TabItem
+	obj      fyne.CanvasObject
 	list     *picker[*localv1.Conflict]
 	resolved *widget.Check
 	// all mirrors resolved, for loading off the UI goroutine.
@@ -181,42 +93,27 @@ func newConflictsView(u *UI) *conflictsView {
 	split := container.NewHSplit(left, right)
 	split.Offset = 0.35
 
-	v.item = container.NewTabItem(TabConflicts, split)
+	v.obj = container.NewBorder(container.NewPadded(heading("Conflicts")), nil, nil, nil, split)
 
 	return &v
 }
 
-func (v *conflictsView) tab() *container.TabItem { return v.item }
+func (v *conflictsView) content() fyne.CanvasObject {
+	return v.obj
+}
 
-func (v *conflictsView) load(ctx context.Context, s *app.Session) (func(), error) {
+func (v *conflictsView) load(ctx context.Context, s *app.Session, snap *snapshot) (func(), error) {
 	list, err := s.Conflicts(ctx, v.all.Load())
 	if err != nil {
 		return nil, err //nolint:wrapcheck // described by app.Describe
 	}
 
-	names := peerNames(ctx, s)
+	names := snap.names()
 
 	return func() {
 		v.names = names
 		v.list.set(list)
 	}, nil
-}
-
-func peerNames(ctx context.Context, s *app.Session) map[string]string {
-	names := make(map[string]string)
-
-	peers, self, err := s.Peers(ctx)
-	if err != nil {
-		return names
-	}
-
-	names[self] = "this machine"
-
-	for _, p := range peers {
-		names[p.GetId()] = p.GetName()
-	}
-
-	return names
 }
 
 func (v *conflictsView) loadDetail(id string) {

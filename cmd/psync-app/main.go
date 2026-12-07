@@ -1,7 +1,8 @@
 // Command psync-app is the psync desktop app: a tray icon showing the sync
-// state, and a window for conflicts, pairing requests, large-file
-// approvals, rules and their history, the trash, demoted directories and
-// stale locks, on this machine or on a headless peer that granted it
+// state, and a window with a sidebar of the parent folders and their
+// projects, a Home page of what needs attention, and Settings for
+// devices, folders, global rules, the trash, the rule history and
+// diagnostics, on this machine or on a headless peer that granted it
 // admin.
 //
 // It is built with cgo and GL (Fyne), apart from the pure-Go daemon and
@@ -58,7 +59,7 @@ func command() *cli.Command {
 			},
 			&cli.DurationFlag{
 				Name:    "poll-interval",
-				Usage:   "how often the tray asks the daemon for its state",
+				Usage:   "how long the tray waits before trying a stopped daemon again",
 				Value:   app.DefaultPollInterval,
 				Sources: cli.EnvVars("PSYNC_POLL_INTERVAL"),
 			},

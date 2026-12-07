@@ -27,8 +27,8 @@ It finds the daemon the way the CLI does: `--socket` (`PSYNC_SOCKET`), or
 `$XDG_RUNTIME_DIR/psync/psync.sock`, or `psync.sock` in the state
 directory given with `--state-dir` (`PSYNC_STATE_DIR`). `--remote <id>`
 (`PSYNC_REMOTE`) opens the window on a peer instead of this machine, and
-`--poll-interval` sets how often the tray asks the daemon for its state
-(2 s by default).
+`--poll-interval` sets how long the tray waits before trying a stopped
+daemon again (2 s by default).
 
 Fyne's tray uses StatusNotifierItem on Linux, so stock GNOME needs the
 AppIndicator extension. With a tray, closing the window only hides it; the
@@ -44,64 +44,74 @@ when there are unresolved conflicts, and grey when the daemon is not
 running. The menu lists what needs attention (conflicts, pairing
 requests, large files waiting for an approval, projects syncing, parent
 folders in their first scan, peers that need an upgrade, parent folders
-whose disk is missing) and opens the window on the matching tab: the
-lines about projects and parent folders open Projects.
+whose disk is missing) and opens the window where it is dealt with:
+conflicts on Conflicts, pairing requests and upgrades on Settings ›
+Devices, the rest on Home.
 
-The tray polls the daemon's `StatusService.GetSyncSummary`, which is
-cheap: unlike `GetStatus` it does not look for stale locks. A change shows
-within the poll interval. While the daemon is down the tray keeps polling,
-and recovers when it starts.
+The tray follows the daemon's `StatusService.WatchSyncSummary` stream:
+the daemon sends the summary when it changes, so a change shows within
+about half a second and an idle tray costs nothing (see
+[status.md](status.md)). While the daemon is down the tray tries again
+every `--poll-interval`, and recovers when it starts; a daemon too old to
+stream is polled at that interval instead.
 
 ## The window
 
-The machine selector at the top switches between this machine and its
-paired peers. A peer that has not granted this machine admin answers
-every view with an error saying so. Every view works the same on a peer,
-except that admin is granted and revoked only on the machine itself.
+The window is a sidebar and a page. The sidebar holds Home, Conflicts
+while there are any, every parent folder with its projects, and
+Settings; a dot beside each project says how it is doing: green in
+sync, blue while a peer catches up, amber with large files waiting, red
+with conflicts, grey when not synced. The machine selector at its top
+switches between this machine and its paired peers. A peer that has not
+granted this machine admin answers with an error saying so. Every page
+works the same on a peer, except that admin is granted and revoked only
+on the machine itself.
 
-- **Overview**: the summary, the demoted directories with why each is
-  demoted (a rule, its data files, or the watch limit), and stale locks.
-  psync never removes a lock.
-- **Folders**: the parent folders, each with the ID the other machines
-  join it with. Add makes a directory a new parent folder, as
-  `psync folder add` does; Join makes a directory the machine's copy of a
-  folder other machines have, as `psync folder join` does, creating it if
-  needed. Look up offers the folders that this machine and the peers that
-  granted it admin have and the selected machine lacks; a folder only on
-  a peer that has not granted admin is joined by typing its ID, which
-  `psync folder list` shows there. Each lookup is a remote admin call on
-  those peers, so it is made only on a click. On this machine Choose…
-  opens a folder dialog; on a peer the path is typed, and is a path on
-  the peer. The daemon's refusals, such as a directory Syncthing still
-  manages, show under the tabs.
-- **Projects**: every project of every parent folder, with the columns of
-  `psync status`: the activity state, how long it has been in it, when a
-  resting project is next scanned, how far each peer is with it (offline,
-  opted out, first scan, syncing or in sync, the words `psync status`
-  uses), and its unresolved conflicts. A peer reads first scan while the
-  first scan of the project's parent folder is running here or on the
-  peer; a daemon too old to report that shows syncing instead. Opt out moves the machine's copy to the trash and
-  stops syncing it, after a click in a dialog saying so; the peers keep
-  theirs. Opt in takes part again, restoring the copy from the trash
-  within 30 days.
-- **Conflicts**: unresolved conflicts, or all of them, each with both
+- **Home** says whether everything is in sync, and lists only what needs
+  a person: conflicts, pairing requests, large files waiting for an
+  approval by project, peers that need an upgrade and parent folders
+  whose disk is missing, each with a button to where it is dealt with.
+  Below are the active projects and the devices.
+- **A parent folder** lists its projects, its rules (those for every
+  project in it) and its details: the path, and the ID other machines
+  join it with.
+- **A project** shows how each peer is doing with it, the directories
+  polled instead of watched, and its open conflicts; its rules, with the
+  large files waiting for an approval above them (Approve, Ignore, or
+  Approve a pattern…); and what peers deleted or overwrote in it, with
+  Restore. Its menu opts out, which moves the machine's copy to the trash
+  after a click in a dialog saying so, or opts in again, restoring the
+  copy from the trash within 30 days.
+- **Conflicts** lists unresolved conflicts, or all of them, each with both
   versions and a unified diff from the version in place to the loser.
   Keep current, Restore loser and Keep both resolve it as
   `psync conflict resolve` does.
-- **Peers**: every peer, pairing requests first. Accept approves a
-  request, Forget removes a peer, and Grant admin and Revoke admin manage
-  remote admin. Add a peer finds the fingerprint at an address first, and
-  pins it only once approved. Approving a peer and granting admin ask for
-  a click in a dialog, the app's counterpart of the CLI's TTY prompt.
-- **Large files**: files over the limit waiting for an approval. Approve
-  this file approves exactly that path; Approve pattern approves a
-  gitignore-syntax pattern in the file's project.
-- **Rules**: ignore and demotion rules and approvals, in every tier, to
-  add, edit and delete, and below them the rule history, with changes made
-  here (as `app`), over MCP (as `mcp`), from the CLI and by peers. Undo
-  puts a rule back as it was before a change.
-- **Trash**: what peers deleted or overwrote, versions a resolved conflict
-  replaced, and opted-out projects, with Restore.
+- **Settings** holds what is rarely needed. Devices lists the peers,
+  pairing requests first; Accept approves a request, Forget removes a
+  peer, Manage switches the window to it, and its fingerprint, addresses
+  and admin access are under Advanced. Add device finds a fingerprint at
+  an address and pins it only once approved. Folders adds a directory as
+  a new parent folder, as `psync folder add` does, or joins one other
+  machines have, as `psync folder join` does; Look up offers the folders
+  that this machine and the peers that granted it admin have and the
+  selected machine lacks. Global rules, Trash, Rule history and
+  Diagnostics (the daemon, polled directories, stale locks) complete it.
+
+Rules are edited where they apply: global ones in Settings, a folder's
+on the folder, a project's on the project, where the rules inherited
+from the wider scopes are listed too, folded, with a link to where they
+are edited. A change shows a note at the foot of the window with Undo.
+The rule history, with changes made here (as `app`), over MCP (as `mcp`),
+from the CLI and by peers, opens from History on a folder or project,
+for that scope, or in Settings for all of it; Undo puts a rule back as
+it was before a change. Approving a peer, granting admin and opting out
+ask for a click in a dialog, the app's counterpart of the CLI's TTY
+prompt.
+
+The look is the app's own Fyne theme (`appui.Theme`): the default fonts
+and icons, a blue accent, softer corners and more room. The window loads
+only when it is shown or something changed: on a page change, after an
+action, and when the tray sees the state change.
 
 ## Local API
 

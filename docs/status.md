@@ -68,7 +68,8 @@ does by itself within its poll interval. On a folder of 150 projects and
 
 The search for stale locks is what makes `GetStatus` expensive on a real
 machine: it walks the `.git` directory of every project, some 75 ms for
-170 repositories. `skip_stale_locks` leaves it out.
+170 repositories. `skip_stale_locks` leaves it out; the desktop app sets
+it everywhere but its Diagnostics tab.
 
 ## `psync history <folder> <project> [path]`
 

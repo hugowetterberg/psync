@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
 
@@ -138,4 +140,113 @@ func shortID(id string) string {
 	}
 
 	return id
+}
+
+// heading is a page's title.
+func heading(text string) *widget.Label {
+	l := widget.NewLabelWithStyle(text, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	l.SizeName = theme.SizeNameHeadingText
+	l.Truncation = fyne.TextTruncateEllipsis
+
+	return l
+}
+
+// subheading is a section's title.
+func subheading(text string) *widget.Label {
+	l := widget.NewLabelWithStyle(text, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	l.SizeName = theme.SizeNameSubHeadingText
+
+	return l
+}
+
+// muted is a quiet line of text.
+func muted(text string) *widget.Label {
+	l := widget.NewLabel(text)
+	l.Importance = widget.LowImportance
+
+	return l
+}
+
+// wrapped is a paragraph.
+func wrapped(text string) *widget.Label {
+	l := widget.NewLabel(text)
+	l.Wrapping = fyne.TextWrapWord
+
+	return l
+}
+
+func bold(text string) *widget.Label {
+	return widget.NewLabelWithStyle(text, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+}
+
+func mono(text string) *widget.Label {
+	l := widget.NewLabelWithStyle(text, fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
+	l.Truncation = fyne.TextTruncateEllipsis
+
+	return l
+}
+
+// link is a quiet button that goes somewhere.
+func link(text string, tapped func()) *widget.Button {
+	b := widget.NewButton(text, tapped)
+	b.Importance = widget.LowImportance
+
+	return b
+}
+
+// row lays out a line of a list: what is on the left, then what is on
+// the right, with the middle stretching.
+func row(left []fyne.CanvasObject, right ...fyne.CanvasObject) fyne.CanvasObject {
+	return container.NewBorder(nil, nil, container.NewHBox(left...), container.NewHBox(right...))
+}
+
+// fill lays out a line whose main item, such as a path, takes the room
+// left by what is on the right, and is cut short if it must be.
+func fill(main fyne.CanvasObject, right ...fyne.CanvasObject) fyne.CanvasObject {
+	return container.NewBorder(nil, nil, nil, container.NewHBox(right...), main)
+}
+
+// section is a titled panel of rows, with a quiet note under the title.
+func section(title, note string, rows ...fyne.CanvasObject) fyne.CanvasObject {
+	objs := []fyne.CanvasObject{subheading(title)}
+	if note != "" {
+		n := wrapped(note)
+		n.Importance = widget.LowImportance
+		objs = append(objs, n)
+	}
+
+	for i, r := range rows {
+		if i > 0 || note != "" {
+			objs = append(objs, widget.NewSeparator())
+		}
+
+		objs = append(objs, r)
+	}
+
+	return panel(container.NewVBox(objs...))
+}
+
+// clock formats a time for people: the time of day today, "yesterday"
+// and the time, or the date.
+func clock(t, now time.Time) string {
+	if t.IsZero() || t.Unix() == 0 {
+		return "never"
+	}
+
+	t, now = t.Local(), now.Local()
+
+	day := func(t time.Time) string {
+		return t.Format("2006-01-02")
+	}
+
+	switch {
+	case day(t) == day(now):
+		return t.Format("15:04")
+	case day(t) == day(now.AddDate(0, 0, -1)):
+		return "yesterday " + t.Format("15:04")
+	case t.Year() == now.Year():
+		return t.Format("2 Jan 15:04")
+	}
+
+	return t.Format("2 Jan 2006")
 }

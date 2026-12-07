@@ -1,0 +1,368 @@
+package appui
+
+import (
+	"context"
+	"fmt"
+	"image/color"
+	"path"
+	"strings"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+	"github.com/hugowetterberg/psync/internal/app"
+	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
+)
+
+// projectPage is one project: how it and each peer are doing, its rules
+// with the large files waiting for an approval, and what was deleted
+// from it recently. Opting out is in its menu.
+type projectPage struct {
+	u   *UI
+	obj fyne.CanvasObject
+
+	folderID, name string
+
+	folderLink *widget.Button
+	title      *widget.Label
+	status     *widget.Label
+	more       *widget.Button
+	optOut     *fyne.MenuItem
+	optIn      *fyne.MenuItem
+
+	tabs     *container.AppTabs
+	overview *fyne.Container
+	large    *fyne.Container
+	rules    *rulesPanel
+	trash    *trashView
+
+	// peers are the peers' lines on the overview, for tests.
+	peers []string
+	state string
+}
+
+func newProjectPage(u *UI) *projectPage {
+	p := projectPage{
+		u: u, title: heading(""), status: muted(""), overview: container.NewVBox(), large: container.NewVBox(),
+		rules: newRulesPanel(u, localv1.RuleTier_RULE_TIER_PROJECT),
+		trash: newTrashView(u, "Files peers deleted or overwrote in this project, kept for 30 days. "+
+			"A restored file syncs to every peer."),
+	}
+
+	p.folderLink = link("", func() { u.ShowFolder(p.folderID) })
+	p.folderLink.Alignment = widget.ButtonAlignLeading
+
+	p.optOut = fyne.NewMenuItem("Opt out…", func() {
+		folderID, name := p.folderID, p.name
+
+		u.act(func(ctx context.Context, s *app.Session) error {
+			return s.OptOutProject(ctx, folderID, name, u.Confirm) //nolint:wrapcheck // described by app.Describe
+		})
+	})
+
+	p.optIn = fyne.NewMenuItem("Opt in", func() {
+		folderID, name := p.folderID, p.name
+
+		u.act(func(ctx context.Context, s *app.Session) error {
+			return s.OptInProject(ctx, folderID, name) //nolint:wrapcheck // described by app.Describe
+		})
+	})
+
+	p.more = widget.NewButtonWithIcon("", theme.MoreHorizontalIcon(), func() {
+		menu := fyne.NewMenu("", p.optOut, p.optIn,
+			fyne.NewMenuItemSeparator(),
+			fyne.NewMenuItem("Show the folder", func() { u.ShowFolder(p.folderID) }))
+		widget.ShowPopUpMenuAtRelativePosition(menu, u.Window.Canvas(), fyne.NewPos(0, p.more.Size().Height), p.more)
+	})
+
+	history := widget.NewButtonWithIcon("History", theme.HistoryIcon(), func() {
+		folderID, name := p.folderID, p.name
+		u.showHistory([]historyScope{
+			{label: "This project", match: func(c *localv1.RuleChange) bool {
+				return changeIn(c, localv1.RuleTier_RULE_TIER_PROJECT, folderID, name)
+			}},
+			{label: "Its folder", match: func(c *localv1.RuleChange) bool {
+				return changeIn(c, localv1.RuleTier_RULE_TIER_PROJECT, folderID, name) ||
+					changeIn(c, localv1.RuleTier_RULE_TIER_PARENT, folderID, "")
+			}},
+			everything(),
+		})
+	})
+
+	p.tabs = container.NewAppTabs(
+		container.NewTabItem(tabOverview, container.NewVScroll(p.overview)),
+		container.NewTabItem(tabRules, container.NewVScroll(container.NewVBox(p.large, p.rules.obj))),
+		container.NewTabItem(tabDeleted, p.trash.content()),
+	)
+	p.tabs.OnSelected = func(*container.TabItem) { u.Go(u.Refresh) }
+
+	header := container.NewBorder(nil, nil, nil,
+		container.NewCenter(container.NewHBox(history, p.more)),
+		container.NewVBox(container.NewHBox(p.folderLink), p.title, p.status))
+
+	p.obj = container.NewPadded(container.NewBorder(header, nil, nil, nil, p.tabs))
+
+	return &p
+}
+
+// set points the page at a project, on its rules when rules is set.
+func (p *projectPage) set(folderID, name string, rules bool) {
+	if p.folderID != folderID || p.name != name {
+		p.tabs.SelectIndex(0)
+	}
+
+	if rules {
+		p.tabs.SelectIndex(1)
+	}
+
+	p.folderID, p.name = folderID, name
+	p.rules.setScope(folderID, name)
+	p.trash.folderID, p.trash.project = folderID, name
+}
+
+func (p *projectPage) content() fyne.CanvasObject {
+	return p.obj
+}
+
+func (p *projectPage) load(ctx context.Context, s *app.Session, snap *snapshot) (func(), error) {
+	var (
+		more func()
+		err  error
+	)
+
+	switch p.tabs.Selected().Text {
+	case tabRules:
+		more, err = p.rules.load(ctx, s, snap)
+	case tabDeleted:
+		more, err = p.trash.load(ctx, s, snap)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return func() {
+		p.show(snap)
+
+		if more != nil {
+			more()
+		}
+	}, nil
+}
+
+// PeerLines lists the peers' lines on the overview, for tests.
+func (p *projectPage) PeerLines() []string {
+	return p.peers
+}
+
+// State is the project's state on the overview, for tests.
+func (p *projectPage) State() string {
+	return p.state
+}
+
+func (p *projectPage) show(snap *snapshot) {
+	folder := snap.folder(p.folderID)
+	proj := snap.project(p.folderID, p.name)
+
+	p.folderLink.SetText(folderName(folder.GetPath()))
+	p.title.SetText(p.name)
+
+	if proj == nil {
+		p.status.SetText("This machine has no project of that name.")
+		p.overview.Objects = nil
+		p.overview.Refresh()
+
+		return
+	}
+
+	p.state = app.ProjectStateName(proj.GetState())
+
+	p.optOut.Disabled = proj.GetState() == localv1.ProjectState_PROJECT_STATE_OPTED_OUT
+	p.optIn.Disabled = !p.optOut.Disabled
+
+	p.peers = nil
+	peerRows := make([]fyne.CanvasObject, 0, len(proj.GetPeers()))
+
+	for _, pp := range proj.GetPeers() {
+		name := nameOr(pp.GetName(), shortID(pp.GetId()))
+		state := app.PeerSyncState(pp)
+
+		p.peers = append(p.peers, name+" ("+state+")")
+		peerRows = append(peerRows, row([]fyne.CanvasObject{dot(peerColor(state)), bold(name)}, muted(state)))
+	}
+
+	p.status.SetText(projectSummary(snap, proj) + peerLine(p.peers))
+
+	rows := []fyne.CanvasObject{row([]fyne.CanvasObject{muted("State")}, widget.NewLabel(stateLine(snap, proj)))}
+	rows = append(rows, peerRows...)
+
+	if len(peerRows) == 0 {
+		rows = append(rows, muted("No peer shares this project yet."))
+	}
+
+	p.overview.Objects = []fyne.CanvasObject{section("Sync", "", rows...)}
+
+	if n := proj.GetOpenConflicts(); n > 0 {
+		p.overview.Add(section("Conflicts", "", row(
+			[]fyne.CanvasObject{dot(colorBad), bold(plural(int(n), "conflict", "conflicts"))},
+			widget.NewButton("Resolve", func() { p.u.Show(PageConflicts) }))))
+	}
+
+	if demoted := proj.GetDemoted(); len(demoted) > 0 {
+		lines := make([]fyne.CanvasObject, 0, len(demoted))
+		for _, d := range demoted {
+			lines = append(lines, fill(mono(d.GetPath()), muted(demotedWhy(d))))
+		}
+
+		item := widget.NewAccordionItem(plural(len(demoted), "directory is polled", "directories are polled")+
+			" instead of watched", container.NewVBox(lines...))
+		p.overview.Add(panel(widget.NewAccordion(item)))
+	}
+
+	p.overview.Refresh()
+	p.showLarge(snap)
+}
+
+func peerLine(peers []string) string {
+	if len(peers) == 0 {
+		return ""
+	}
+
+	return " · " + strings.Join(peers, ", ")
+}
+
+// stateLine is what the project is doing, and when it is next scanned
+// if it rests.
+func stateLine(snap *snapshot, proj *localv1.ProjectStatus) string {
+	ap := app.Project{ProjectStatus: proj}
+	state := app.ProjectStateName(proj.GetState())
+
+	if since := ap.Since(snap.now); since != "-" {
+		state += " for " + strings.TrimSuffix(since, " ago")
+	}
+
+	if next := ap.NextScan(snap.now); next != "-" {
+		state += ", next scan " + next
+	}
+
+	return state
+}
+
+func peerColor(state string) color.Color {
+	switch state {
+	case "in sync":
+		return colorGood
+	case "syncing", "first scan":
+		return colorAccent
+	}
+
+	return colorIdle
+}
+
+func demotedWhy(d *localv1.DemotedDirectory) string {
+	switch d.GetReason() {
+	case "rule":
+		return "rule " + d.GetRule()
+	case "data-files":
+		return fmt.Sprintf("%d data files", d.GetDataFiles())
+	case "watch-limit":
+		return "the watch limit was reached"
+	}
+
+	return d.GetReason()
+}
+
+// showLarge lists the project's large files waiting for an approval,
+// above its rules.
+func (p *projectPage) showLarge(snap *snapshot) {
+	files := snap.largeIn(p.folderID, p.name)
+
+	p.large.Objects = nil
+
+	if len(files) > 0 {
+		rows := []fyne.CanvasObject{
+			subheading(plural(len(files), "large file is", "large files are") + " waiting for approval"),
+			wrapped(fmt.Sprintf("Files over %s sync only once approved. An approval also covers later "+
+				"versions of the file.", size(snap.limit))),
+		}
+
+		for _, f := range files {
+			rows = append(rows, fill(mono(f.GetPath()), muted(size(f.GetSize())),
+				widget.NewButton("Ignore", func() { p.ignoreLarge(f) }),
+				highButton("Approve", func() { p.approveLarge(f) })))
+		}
+
+		rows = append(rows, link("Approve a pattern…", p.approvePattern))
+
+		p.large.Objects = []fyne.CanvasObject{banner(container.NewVBox(rows...))}
+	}
+
+	p.large.Refresh()
+}
+
+func highButton(text string, tapped func()) *widget.Button {
+	b := widget.NewButton(text, tapped)
+	b.Importance = widget.HighImportance
+
+	return b
+}
+
+func (p *projectPage) approveLarge(f *localv1.PendingLargeFile) {
+	p.u.act(func(ctx context.Context, s *app.Session) error {
+		rule, err := s.ApproveLargeFile(ctx, f)
+		if err != nil {
+			return err //nolint:wrapcheck // described by app.Describe
+		}
+
+		p.u.ruleChanged(ctx, s, rule.GetId(),
+			fmt.Sprintf("Approved %s (%s); it syncs now", path.Base(f.GetPath()), size(f.GetSize())))
+
+		return nil
+	})
+}
+
+func (p *projectPage) ignoreLarge(f *localv1.PendingLargeFile) {
+	p.u.act(func(ctx context.Context, s *app.Session) error {
+		rule, err := s.IgnoreLargeFile(ctx, f)
+		if err != nil {
+			return err //nolint:wrapcheck // described by app.Describe
+		}
+
+		p.u.ruleChanged(ctx, s, rule.GetId(), "Ignoring "+f.GetPath())
+
+		return nil
+	})
+}
+
+func (p *projectPage) approvePattern() {
+	entry := widget.NewEntry()
+	entry.SetPlaceHolder("data/*.parquet")
+
+	folderID, name := p.folderID, p.name
+
+	dialog.ShowForm("Approve large files", "Approve", "Cancel",
+		[]*widget.FormItem{{
+			Text: "Pattern", Widget: entry,
+			HintText: "Approves the large files the pattern matches in " + name + ", now and later.",
+		}},
+		func(ok bool) {
+			if !ok {
+				return
+			}
+
+			pattern := entry.Text
+
+			p.u.act(func(ctx context.Context, s *app.Session) error {
+				rule, err := s.ApproveLargeFiles(ctx, folderID, name, pattern)
+				if err != nil {
+					return err //nolint:wrapcheck // described by app.Describe
+				}
+
+				p.u.ruleChanged(ctx, s, rule.GetId(), "Approved large files matching "+pattern)
+
+				return nil
+			})
+		}, p.u.Window)
+}

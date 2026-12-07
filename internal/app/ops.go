@@ -242,6 +242,14 @@ func (s *Session) ApproveLargeFiles(ctx context.Context, folderID, project, patt
 	}, pattern)
 }
 
+// IgnoreLargeFile ignores exactly one pending file, so that it is no
+// longer synced nor waiting for an approval.
+func (s *Session) IgnoreLargeFile(ctx context.Context, f *localv1.PendingLargeFile) (*localv1.Rule, error) {
+	return s.AddRule(ctx, localv1.RuleKind_RULE_KIND_IGNORE, &localv1.RuleScope{
+		Tier: localv1.RuleTier_RULE_TIER_PROJECT, Folder: f.GetFolderId(), Project: f.GetProject(),
+	}, rules.ExactPattern(f.GetPath()))
+}
+
 // --- Rules -----------------------------------------------------------
 
 // Rules lists every rule.
