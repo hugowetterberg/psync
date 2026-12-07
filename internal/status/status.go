@@ -204,17 +204,21 @@ func (c *Collector) folder(
 	_, err := os.Lstat(filepath.Join(f.Path, pathsafe.PsyncDir))
 	out.Prepared = err == nil
 
-	ready, err := c.sync.FolderReady(ctx, f.FolderID)
-	if err != nil {
-		return out, nil, fmt.Errorf("read first scan of %s: %w", f.FolderID, err)
-	}
-
-	out.FirstScan = !ready
-
 	projects, err := c.ix.Projects(ctx, f.ID)
 	if err != nil {
 		return out, nil, fmt.Errorf("list projects: %w", err)
 	}
+
+	// The sync status of every project at once, read after the list so
+	// that it covers each of them. Asking per project costs a lookup and
+	// a few queries each, which a desktop app polling a folder of a
+	// hundred projects every two seconds turns into a busy daemon.
+	sync, err := c.sync.FolderSyncStatus(ctx, f.FolderID)
+	if err != nil {
+		return out, nil, fmt.Errorf("read sync status of %s: %w", f.FolderID, err)
+	}
+
+	out.FirstScan = !sync.Ready
 
 	var locks []StaleLock
 
@@ -235,18 +239,14 @@ func (c *Collector) folder(
 			ps.Watches = a.Watches
 		}
 
-		out2, err := c.sync.OptedOut(ctx, f.FolderID, p.Name)
-		if err != nil {
-			return out, nil, fmt.Errorf("read opt-out of %s: %w", p.Name, err)
-		}
+		// A project removed since the list was read has no sync
+		// status, and is reported as one without peers.
+		pst := sync.Projects[p.Name]
 
-		if out2 {
+		if pst.OptedOut {
 			ps.State = OptedOut
 		} else {
-			ps.Peers, err = c.projectPeers(ctx, f.FolderID, p.Name)
-			if err != nil {
-				return out, nil, err
-			}
+			ps.Peers = projectPeers(pst.Peers)
 
 			if out.Prepared && withLocks {
 				locks = append(locks, c.staleLocks(f, p.Name)...)
@@ -259,12 +259,7 @@ func (c *Collector) folder(
 	return out, locks, nil
 }
 
-func (c *Collector) projectPeers(ctx context.Context, folderID, project string) ([]ProjectPeer, error) {
-	sync, err := c.sync.SyncStatus(ctx, folderID, project)
-	if err != nil {
-		return nil, fmt.Errorf("read sync status of %s: %w", project, err)
-	}
-
+func projectPeers(sync []filesync.PeerSync) []ProjectPeer {
 	out := make([]ProjectPeer, 0, len(sync))
 
 	for _, s := range sync {
@@ -274,7 +269,7 @@ func (c *Collector) projectPeers(ctx context.Context, folderID, project string) 
 		})
 	}
 
-	return out, nil
+	return out
 }
 
 // staleLocks finds lock files in a project's .git directory that are older

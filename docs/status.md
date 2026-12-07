@@ -44,6 +44,15 @@ it is syncing while a connected peer is behind with a project it shares,
 a first scan on either side included, or while a first scan of a parent
 folder runs on this machine (`first_scan_folders`).
 
+Both are polled, the summary every two seconds by the tray, so neither
+may cost per project: the collector reads the sync state of a folder's
+projects in a fixed number of queries (`filesync.Engine.FolderSyncStatus`),
+however many projects there are. Unlike `Engine.SyncStatus`, which
+`WaitInSync` uses, it only reads: it neither stamps local changes nor wakes
+the sync streams, which the engine does by itself within its poll
+interval. On a folder of 150 projects and 100,000 files a summary costs
+the daemon a few milliseconds (`BenchmarkStatusLargeFolder`).
+
 ## `psync history <folder> <project> [path]`
 
 `StatusService.ListHistory` lists, newest first, what was applied to a

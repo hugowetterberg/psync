@@ -160,7 +160,9 @@ real machine. Check new queries with `EXPLAIN QUERY PLAN` against a
 database of that size, and look for `SCAN` where a `SEARCH` was meant.
 The daemon never runs `ANALYZE`, so SQLite picks indexes without
 statistics; where it picks badly, pin the index with `INDEXED BY`, as
-`store.changedProjects` does.
+`store.changedProjects` does. Asking about every project of a folder is
+one grouped or correlated query, not a query per project
+(`store.folderProjects`).
 
 ### Migrations
 

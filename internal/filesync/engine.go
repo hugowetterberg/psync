@@ -866,6 +866,14 @@ func (e *Engine) SyncStatus(ctx context.Context, folderID, project string) ([]Pe
 		return nil, err
 	}
 
+	return e.peerSyncs(peers, ref, ready, target, marks), nil
+}
+
+// peerSyncs works out SyncStatus's answer for every paired peer, from the
+// project's highest sequence number and the peers' watermarks.
+func (e *Engine) peerSyncs(
+	peers []peering.Peer, ref projectRef, ready bool, target int64, marks map[string]peerProject,
+) []PeerSync {
 	var out []PeerSync
 
 	for _, p := range peers {
@@ -889,6 +897,69 @@ func (e *Engine) SyncStatus(ctx context.Context, folderID, project string) ([]Pe
 			(target == 0 || (known && pp.AckApplied >= target))
 
 		out = append(out, ps)
+	}
+
+	return out
+}
+
+// FolderSync is the sync status of a parent folder and its projects.
+type FolderSync struct {
+	// Ready is FolderReady: this machine's first scan of the folder is
+	// done.
+	Ready bool
+	// Projects holds every project of the folder, by name.
+	Projects map[string]ProjectSync
+}
+
+// ProjectSync is the sync status of a project.
+type ProjectSync struct {
+	// OptedOut is OptedOut: this machine opted out of the project.
+	OptedOut bool
+	// Peers is SyncStatus for the project.
+	Peers []PeerSync
+}
+
+// FolderSyncStatus reports OptedOut and SyncStatus for every project of
+// a parent folder, and FolderReady for the folder, in a handful of
+// queries however many projects there are. It is what status reports are
+// made of. Unlike SyncStatus it only reads: it does not stamp the
+// projects' local changes or wake the streams, which the engine does by
+// itself within the poll interval, so asking for it often costs the
+// daemon nothing else. Stamping does not change what it reports.
+func (e *Engine) FolderSyncStatus(ctx context.Context, folderID string) (FolderSync, error) {
+	f, ok, err := e.folder(ctx, folderID)
+	if err != nil {
+		return FolderSync{}, err
+	}
+
+	if !ok {
+		return FolderSync{}, fmt.Errorf("parent folder %q: %w", folderID, index.ErrNotFound)
+	}
+
+	ready, err := e.ready(ctx, f.ID)
+	if err != nil {
+		return FolderSync{}, err
+	}
+
+	projects, err := e.st.folderProjects(ctx, f.ID)
+	if err != nil {
+		return FolderSync{}, err
+	}
+
+	peers, err := e.peers.Store().List(ctx)
+	if err != nil {
+		return FolderSync{}, err //nolint:wrapcheck // already descriptive
+	}
+
+	out := FolderSync{Ready: ready, Projects: make(map[string]ProjectSync, len(projects))}
+
+	for name, fp := range projects {
+		ref := projectRef{Folder: f, Project: index.Project{ID: fp.ID, Folder: f.ID, Name: name}}
+
+		out.Projects[name] = ProjectSync{
+			OptedOut: fp.OptedOut,
+			Peers:    e.peerSyncs(peers, ref, ready, fp.MaxSeq, fp.Peers),
+		}
 	}
 
 	return out, nil

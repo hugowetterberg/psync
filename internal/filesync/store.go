@@ -553,6 +553,93 @@ func (s *store) projectMaxSeq(ctx context.Context, project int64) (int64, error)
 	return seq, nil
 }
 
+// folderProject is a project of a parent folder with what its sync
+// status is computed from.
+type folderProject struct {
+	ID       int64
+	OptedOut bool
+	// MaxSeq is the highest sequence number among the project's
+	// entries, as projectMaxSeq.
+	MaxSeq int64
+	// Peers holds the watermarks of the peers that hold the project, as
+	// peerProjects.
+	Peers map[string]peerProject
+}
+
+// folderProjects reads, for every project of a parent folder by name,
+// whether this machine opted out of it, its highest sequence number and
+// the peers' watermarks, in two queries rather than per project.
+func (s *store) folderProjects(ctx context.Context, folder int64) (map[string]*folderProject, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT p.id, p.name,
+       EXISTS (SELECT 1 FROM project_optout o WHERE o.project = p.id),
+       coalesce((SELECT max(e.seq) FROM entry e WHERE e.project = p.id), 0)
+FROM project p WHERE p.folder = ?`, folder)
+	if err != nil {
+		return nil, fmt.Errorf("list projects of folder: %w", err)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	out := make(map[string]*folderProject)
+	byID := make(map[int64]*folderProject)
+
+	for rows.Next() {
+		var (
+			name string
+			fp   = folderProject{Peers: make(map[string]peerProject)}
+		)
+
+		err := rows.Scan(&fp.ID, &name, &fp.OptedOut, &fp.MaxSeq)
+		if err != nil {
+			return nil, fmt.Errorf("read project of folder: %w", err)
+		}
+
+		out[name] = &fp
+		byID[fp.ID] = &fp
+	}
+
+	err = errors.Join(rows.Err(), rows.Close())
+	if err != nil {
+		return nil, fmt.Errorf("list projects of folder: %w", err)
+	}
+
+	rows, err = s.db.QueryContext(ctx, `
+SELECT pp.peer, pp.project, pp.recv_index_id, pp.recv_seq,
+       pp.ack_applied, pp.ack_durable
+FROM peer_project pp JOIN project p ON p.id = pp.project
+WHERE p.folder = ?`, folder)
+	if err != nil {
+		return nil, fmt.Errorf("list peers of folder: %w", err)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var (
+			peer    string
+			project int64
+			pp      peerProject
+		)
+
+		err := rows.Scan(&peer, &project, &pp.RecvIndexID, &pp.RecvSeq, &pp.AckApplied, &pp.AckDurable)
+		if err != nil {
+			return nil, fmt.Errorf("read peer of folder: %w", err)
+		}
+
+		if fp := byID[project]; fp != nil {
+			fp.Peers[peer] = pp
+		}
+	}
+
+	err = rows.Err()
+	if err != nil {
+		return nil, fmt.Errorf("list peers of folder: %w", err)
+	}
+
+	return out, nil
+}
+
 // --- Intents ---------------------------------------------------------
 
 // Intent states.
