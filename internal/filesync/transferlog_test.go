@@ -104,17 +104,24 @@ func TestTransferLog(t *testing.T) {
 	}
 
 	// a, which made the change, times how long it took to reach b, and
-	// tells b, which keeps it as incoming.
+	// tells b, which keeps it as incoming. The sample is in this minute's
+	// bar, or the last one's if the minute turned since.
+	recent := func(rt *localv1.ReconcileTime) bool {
+		m := rt.GetMinuteMs()
+
+		return m[59] >= 0 || m[58] >= 0
+	}
+
 	eventually(t, "a has an outgoing time to reconcile", func() bool {
 		rt := reconcile(a, out)
 
-		return rt.GetSamples() > 0 && rt.GetMinuteMs()[59] >= 0 && rt.GetLast() != nil
+		return rt.GetSamples() > 0 && recent(rt) && rt.GetLast() != nil
 	})
 
 	eventually(t, "b has an incoming time to reconcile", func() bool {
 		rt := reconcile(b, in)
 
-		return rt.GetSamples() > 0 && rt.GetMinuteMs()[59] >= 0
+		return rt.GetSamples() > 0 && recent(rt)
 	})
 
 	if rt := reconcile(a, in); rt.GetSamples() != 0 {
