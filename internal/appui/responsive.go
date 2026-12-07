@@ -274,6 +274,12 @@ func (a *adaptive) needs(objs []fyne.CanvasObject) float32 {
 
 // Layout implements fyne.Layout.
 func (a *adaptive) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	// Not laid out yet, as while the window is being built: nothing to
+	// decide.
+	if size.Width <= 0 {
+		return
+	}
+
 	stacked := size.Width < a.needs(objs)
 	if stacked != a.stacked {
 		a.stacked = stacked
@@ -360,6 +366,10 @@ type metaColumn struct {
 
 // Layout implements fyne.Layout.
 func (m *metaColumn) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	if size.Width <= 0 {
+		return
+	}
+
 	above := size.Width < m.below
 	if above != m.above {
 		m.above = above

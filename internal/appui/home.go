@@ -29,6 +29,7 @@ type homePage struct {
 	subtitle *widget.Label
 
 	attention *fyne.Container
+	activity  *activityPanel
 	active    *fyne.Container
 	devices   *fyne.Container
 }
@@ -42,14 +43,21 @@ func newHomePage(u *UI) *homePage {
 
 	h.subtitle.Wrapping = fyne.TextWrapWord
 
+	h.activity = newActivityPanel(u, "Sync activity")
+
 	badge := container.NewGridWrap(fyne.NewSquareSize(48), container.NewStack(h.iconBg, h.icon))
-	header := container.NewBorder(nil, nil, container.NewCenter(badge), nil,
+	// The time to reconcile at the top right, level with the title; under
+	// it when the page is narrow.
+	title := container.NewBorder(nil, nil, container.NewCenter(badge), nil,
 		container.NewVBox(spacer(), h.title, h.subtitle, spacer()))
+	header := newAdaptive(false, 16, 0, title, h.activity.tile)
 
 	h.obj = container.NewVScroll(pad(28, 28, 36, 36, container.NewVBox(
 		header,
 		gap(12),
 		h.attention,
+		h.activity.obj,
+		gap(12),
 		newAdaptive(true, 24, 340, h.active, h.devices),
 	)))
 
@@ -296,4 +304,12 @@ func (h *homePage) deviceRows(snap *snapshot) []fyne.CanvasObject {
 	}
 
 	return append(rows, hyperlink("Manage devices", func() { h.u.Show(PageDevices) }))
+}
+
+func (h *homePage) startLive() {
+	h.activity.startLive()
+}
+
+func (h *homePage) stopLive() {
+	h.activity.stopLive()
 }

@@ -30,7 +30,7 @@ type folderPage struct {
 	folderID string
 
 	title, path *widget.Label
-	tabs        *container.AppTabs
+	tabs        *tabs
 	projects    *fyne.Container
 	rules       *rulesPanel
 	details     *fyne.Container
@@ -52,17 +52,17 @@ func newFolderPage(u *UI) *folderPage {
 		})
 	})
 
-	f.tabs = container.NewAppTabs(
-		container.NewTabItem(tabProjects, container.NewVScroll(pad(16, 16, 0, 0, f.projects))),
-		container.NewTabItem(tabRules, container.NewVScroll(pad(16, 16, 0, 0, f.rules.obj))),
-		container.NewTabItem(tabDetails, container.NewVScroll(pad(16, 16, 0, 0, f.details))),
+	f.tabs = newTabs(
+		&tabItem{tabProjects, pageScroll(f.projects)},
+		&tabItem{tabRules, pageScroll(f.rules.obj)},
+		&tabItem{tabDetails, pageScroll(f.details)},
 	)
-	f.tabs.OnSelected = func(*container.TabItem) { u.Go(u.Refresh) }
+	f.tabs.OnSelected = func(*tabItem) { u.Go(u.Refresh) }
 
 	header := container.NewBorder(nil, nil, nil, container.NewVBox(secondary(history)),
 		container.NewVBox(f.title, f.path))
 
-	f.obj = pad(24, 0, 36, 36, container.NewBorder(pad(0, 12, 0, 0, header), nil, nil, nil, f.tabs))
+	f.obj = container.NewBorder(pad(24, 12, pageMargin, pageMargin, header), nil, nil, nil, f.tabs.obj)
 
 	return &f
 }

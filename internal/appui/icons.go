@@ -26,6 +26,8 @@ var iconPaths = map[string]string{
 	"monitor":       `<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>`,
 	"copy":          `<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>`,
 	"check":         `<path d="M5 12l5 5 9-10"/>`,
+	"arrow-down":    `<path d="M12 5v14M6 13l6 6 6-6"/>`,
+	"arrow-up":      `<path d="M12 19V5M6 11l6-6 6 6"/>`,
 	"alert":         `<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17.5v.01"/>`,
 	"sync":          `<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3v5h5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 21v-5h-5"/>`,
 }

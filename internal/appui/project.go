@@ -33,7 +33,8 @@ type projectPage struct {
 	optOut     *fyne.MenuItem
 	optIn      *fyne.MenuItem
 
-	tabs     *container.AppTabs
+	tabs     *tabs
+	activity *activityPanel
 	overview *fyne.Container
 	large    *fyne.Container
 	rules    *rulesPanel
@@ -94,20 +95,23 @@ func newProjectPage(u *UI) *projectPage {
 		})
 	})
 
-	p.tabs = container.NewAppTabs(
-		container.NewTabItem(tabOverview, container.NewVScroll(pad(16, 16, 0, 0, p.overview))),
-		container.NewTabItem(tabRules, container.NewVScroll(pad(16, 16, 0, 0,
-			container.NewVBox(p.large, p.rules.obj)))),
-		container.NewTabItem(tabDeleted, pad(16, 0, 0, 0, p.trash.content())),
+	p.activity = newActivityPanel(u, "Sync activity")
+
+	p.tabs = newTabs(
+		&tabItem{tabOverview, pageScroll(container.NewVBox(p.activity.obj, gap(12), p.overview))},
+		&tabItem{tabRules, pageScroll(container.NewVBox(p.large, p.rules.obj))},
+		&tabItem{tabDeleted, pageInset(p.trash.content())},
 	)
-	p.tabs.OnSelected = func(*container.TabItem) { u.Go(u.Refresh) }
+	p.tabs.OnSelected = func(*tabItem) { u.Go(u.Refresh) }
 
 	status := container.NewBorder(nil, nil, pad(0, 0, 8, 0, p.statusDot), nil, p.status)
-	header := container.NewBorder(nil, nil, nil,
-		container.NewVBox(container.NewHBox(secondary(history), secondary(p.more))),
-		container.NewVBox(p.folderLink, p.title, status))
+	// The buttons at the top right, the time to reconcile under them; all
+	// of it under the title when the page is too narrow for both.
+	header := newAdaptive(false, 16, 0,
+		container.NewVBox(p.folderLink, p.title, status),
+		container.NewVBox(container.NewHBox(spacer(), secondary(history), secondary(p.more)), p.activity.tile))
 
-	p.obj = pad(24, 0, 36, 36, container.NewBorder(pad(0, 12, 0, 0, header), nil, nil, nil, p.tabs))
+	p.obj = container.NewBorder(pad(24, 12, pageMargin, pageMargin, header), nil, nil, nil, p.tabs.obj)
 
 	return &p
 }
@@ -123,6 +127,7 @@ func (p *projectPage) set(folderID, name string, rules bool) {
 	}
 
 	p.folderID, p.name = folderID, name
+	p.activity.setScope(folderID, name)
 	p.rules.setScope(folderID, name)
 	p.trash.folderID, p.trash.project = folderID, name
 }
@@ -371,4 +376,12 @@ func (p *projectPage) approvePattern() {
 				return nil
 			})
 		}, p.u.Window)
+}
+
+func (p *projectPage) startLive() {
+	p.activity.startLive()
+}
+
+func (p *projectPage) stopLive() {
+	p.activity.stopLive()
 }

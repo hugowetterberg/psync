@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -75,6 +76,11 @@ type UI struct {
 	do, doWait func(func())
 
 	wg sync.WaitGroup
+	// ready is set once New has built the window.
+	ready atomic.Bool
+	// live counts the streams pages follow while on screen, which Wait
+	// does not wait for.
+	live sync.WaitGroup
 
 	mu      sync.Mutex
 	target  app.Target
@@ -116,6 +122,10 @@ func New(ctx context.Context, a fyne.App, b *app.Backend) *UI {
 	u := UI{App: a, Backend: b, ctx: ctx, do: fyne.Do, doWait: fyne.DoAndWait}
 	u.Confirm = u.dialogConfirm
 
+	// Before anything is laid out: layouts built from here on ask this
+	// window, and it ignores them until it is built.
+	relayout = u.relayout
+
 	a.Settings().SetTheme(Theme{Appearance: savedAppearance(a)})
 
 	u.Window = a.NewWindow("psync")
@@ -145,9 +155,7 @@ func New(ctx context.Context, a fyne.App, b *app.Backend) *UI {
 
 	u.Window.SetContent(u.split.obj)
 
-	relayout = func() {
-		u.Go(func() { u.do(u.main.Refresh) })
-	}
+	u.ready.Store(true)
 
 	// Async: the listener may run inside a call that holds the UI.
 	a.Settings().AddListener(func(fyne.Settings) { u.Go(func() { u.do(u.retheme) }) })
@@ -228,6 +236,16 @@ func (u *UI) ShowProject(folderID, name string, rules bool) {
 
 // showPage puts a page in the main area and, when load is set, loads it.
 func (u *UI) showPage(p page, key string, load bool) {
+	if u.current != p {
+		if l, ok := u.current.(liveView); ok {
+			l.stopLive()
+		}
+
+		if l, ok := p.(liveView); ok {
+			defer l.startLive()
+		}
+	}
+
 	u.current, u.key = p, key
 	u.main.Objects = []fyne.CanvasObject{p.content()}
 	u.main.Refresh()
@@ -616,4 +634,15 @@ func (u *UI) retheme() {
 	for b, spec := range u.icons {
 		b.SetIcon(themedIcon(spec.name, spec.color))
 	}
+}
+
+// relayout lays the page out again, after a layout found that the height
+// it needs changed. Until the window is built there is nothing to do: its
+// first layout comes after.
+func (u *UI) relayout() {
+	if !u.ready.Load() {
+		return
+	}
+
+	u.Go(func() { u.do(u.main.Refresh) })
 }

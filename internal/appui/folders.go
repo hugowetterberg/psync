@@ -119,7 +119,8 @@ func newFoldersView(u *UI) *foldersView {
 			field(v.joinPath, secondary(v.joinChoose), v.join),
 		))
 
-	v.obj = container.NewVScroll(container.NewVBox(v.list, gap(12), add, gap(12), join, v.result))
+	// The page scrolls it.
+	v.obj = container.NewVBox(v.list, gap(12), add, gap(12), join, v.result)
 
 	return &v
 }

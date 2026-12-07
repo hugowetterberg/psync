@@ -18,7 +18,7 @@ type settingsPage struct {
 	u   *UI
 	obj fyne.CanvasObject
 
-	tabs    *container.AppTabs
+	tabs    *tabs
 	loaders map[string]loader
 
 	peers   *peersView
@@ -46,18 +46,18 @@ func newSettingsPage(u *UI) *settingsPage {
 		PageTrash: p.trash, PageHistory: p.history, PageAppearance: p.look, PageDiagnostics: p.diag,
 	}
 
-	p.tabs = container.NewAppTabs(
-		container.NewTabItem(PageDevices, pad(16, 16, 0, 0, p.peers.content())),
-		container.NewTabItem(PageFolders, pad(16, 16, 0, 0, p.folders.content())),
-		container.NewTabItem(PageGlobalRules, pad(16, 16, 0, 0, container.NewVScroll(p.rules.obj))),
-		container.NewTabItem(PageTrash, pad(16, 16, 0, 0, p.trash.content())),
-		container.NewTabItem(PageHistory, pad(16, 16, 0, 0, p.history.obj)),
-		container.NewTabItem(PageAppearance, pad(16, 16, 0, 0, p.look.obj)),
-		container.NewTabItem(PageDiagnostics, pad(16, 16, 0, 0, container.NewVScroll(p.diag.obj))),
+	p.tabs = newTabs(
+		&tabItem{PageDevices, pageInset(p.peers.content())},
+		&tabItem{PageFolders, pageScroll(p.folders.content())},
+		&tabItem{PageGlobalRules, pageScroll(p.rules.obj)},
+		&tabItem{PageTrash, pageInset(p.trash.content())},
+		&tabItem{PageHistory, pageInset(p.history.obj)},
+		&tabItem{PageAppearance, pageScroll(p.look.obj)},
+		&tabItem{PageDiagnostics, pageScroll(p.diag.obj)},
 	)
-	p.tabs.OnSelected = func(*container.TabItem) { u.Go(u.Refresh) }
+	p.tabs.OnSelected = func(*tabItem) { u.Go(u.Refresh) }
 
-	p.obj = pad(24, 0, 36, 36, container.NewBorder(pad(0, 12, 0, 0, heading("Settings")), nil, nil, nil, p.tabs))
+	p.obj = container.NewBorder(pad(24, 12, pageMargin, pageMargin, heading("Settings")), nil, nil, nil, p.tabs.obj)
 
 	return &p
 }

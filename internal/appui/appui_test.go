@@ -80,8 +80,12 @@ func newUI(t *testing.T, socket string) (*UI, func(func())) {
 	u.do, u.doWait = onUI, onUI
 
 	// Fyne keeps some drawing state globally: a refresh this window
-	// started must be over before the next test draws.
-	t.Cleanup(u.Wait)
+	// started, and the streams its pages follow, must be over before the
+	// next test draws. The streams end with the test's context.
+	t.Cleanup(func() {
+		u.Wait()
+		u.live.Wait()
+	})
 
 	return u, onUI
 }
@@ -966,5 +970,130 @@ func TestAdaptiveStacks(t *testing.T) {
 
 	if b.Position().Y <= a.Position().Y || b.Position().X != 0 {
 		t.Errorf("narrow: %v and %v are not stacked", a.Position(), b.Position())
+	}
+}
+
+func TestDuration(t *testing.T) {
+	for ms, want := range map[int64]string{
+		0: "0 ms", 350: "350 ms", 999: "999 ms", 1000: "1.0 s", 1450: "1.4 s", 9949: "9.9 s",
+		9950: "10 s", 42_400: "42 s", 59_499: "59 s", 59_500: "1 min", 65_000: "1 min 5 s",
+		3_600_000: "1 h 0 min", 5_430_000: "1 h 30 min",
+	} {
+		if got := duration(ms); got != want {
+			t.Errorf("duration(%d) = %q, want %q", ms, got, want)
+		}
+	}
+}
+
+func TestAxisBytes(t *testing.T) {
+	for v, want := range map[float64]string{
+		1: "1 B", 32: "32 B", 1024: "1 KiB", 32 << 10: "32 KiB", 1 << 20: "1 MiB",
+		32 << 20: "32 MiB", 1 << 30: "1 GiB", 1 << 40: "1 TiB",
+	} {
+		if got := axisBytes(v); got != want {
+			t.Errorf("axisBytes(%v) = %q, want %q", v, got, want)
+		}
+	}
+}
+
+// TestActivityPanel: Home follows what file sync moves, live, and a bar
+// lists the files that moved in its interval.
+func TestActivityPanel(t *testing.T) {
+	w, h := desk(t)
+
+	root := filepath.Join(t.TempDir(), "work")
+	must(t, os.MkdirAll(filepath.Join(root, "proj"), 0o755))
+	must(t, os.MkdirAll(filepath.Join(root, "docs"), 0o755))
+
+	f, err := w.Client.Folders.AddFolder(t.Context(), &localv1.AddFolderRequest{Path: root})
+	must(t, err)
+
+	_, err = h.Client.Folders.JoinFolder(t.Context(), &localv1.JoinFolderRequest{
+		FolderId: f.GetFolder().GetFolderId(), Path: filepath.Join(t.TempDir(), "there"),
+	})
+	must(t, err)
+
+	u, onUI := newUI(t, w.Config.SocketPath)
+	p := u.home.activity
+
+	onUI(func() { u.showPage(u.home, keyHome, true) })
+	u.Wait()
+
+	must(t, os.WriteFile(filepath.Join(root, "proj", "data.bin"), make([]byte, 50_000), 0o644))
+
+	// The stream brings it in as it is recorded, without a refresh.
+	eventually(t, "the panel shows what moved", func() bool {
+		return strings.Contains(read(onUI, func() string { return p.info.Text }), "in 1 file")
+	})
+
+	if s := read(onUI, func() string { return p.info.Text }); !strings.HasPrefix(s, "Last hour: 48.8 KiB") {
+		t.Errorf("info = %q", s)
+	}
+
+	last := read(onUI, func() int { return len(p.data.GetIntervals()) - 1 })
+
+	onUI(func() { p.open(last) })
+	u.Wait()
+
+	listed := read(onUI, func() []*localv1.Transfer { return p.listed })
+	if len(listed) != 1 || listed[0].GetPath() != "data.bin" || !listed[0].GetSent() || listed[0].GetBytes() != 50_000 {
+		t.Errorf("listed %v", listed)
+	}
+
+	// Picking a project in the legend shows only it.
+	must(t, os.WriteFile(filepath.Join(root, "docs", "notes.txt"), make([]byte, 10_000), 0o644))
+
+	eventually(t, "the panel shows both projects", func() bool {
+		return strings.Contains(read(onUI, func() string { return p.info.Text }), "in 2 files")
+	})
+
+	onUI(func() { p.pick(f.GetFolder().GetFolderId() + "/docs") })
+
+	if s := read(onUI, func() string { return p.info.Text }); s != "Last hour: 9.8 KiB in 1 file" {
+		t.Errorf("info with docs picked = %q", s)
+	}
+
+	onUI(func() { p.pick(f.GetFolder().GetFolderId() + "/docs") })
+
+	if s := read(onUI, func() string { return p.info.Text }); !strings.Contains(s, "in 2 files") {
+		t.Errorf("info with nothing picked = %q", s)
+	}
+
+	// Leaving Home stops following.
+	onUI(func() { u.Show(PageDevices) })
+	u.Wait()
+
+	if read(onUI, func() bool { return p.cancel != nil }) {
+		t.Error("the panel still follows the activity off Home")
+	}
+}
+
+// TestReconcileTileEmpty: with nothing to time, the tile says so in place
+// of the number, inside its box.
+func TestReconcileTileEmpty(t *testing.T) {
+	_ = test.NewTempApp(t)
+
+	minutes := make([]int64, 60)
+	for i := range minutes {
+		minutes[i] = -1
+	}
+
+	tile := newReconcileTile()
+	tile.set(&localv1.ReconcileTime{MinuteMs: minutes}, localv1.ActivityDirection_ACTIVITY_DIRECTION_INCOMING)
+	tile.Resize(fyne.NewSize(200, 72))
+
+	if s := tile.Text(); s != "No changes from peers this hour" {
+		t.Fatalf("text = %q", s)
+	}
+
+	r := test.WidgetRenderer(tile).(*tileRenderer)
+	if !r.empty.Visible() || r.value.Visible() {
+		t.Fatal("the words do not replace the number")
+	}
+
+	// The label's own padding is empty room round its text.
+	e, pad := r.empty, theme.InnerPadding()
+	if e.Position().X+e.Size().Width-pad > 200 || e.Position().Y+e.MinSize().Height-pad > 72 {
+		t.Errorf("the words run out of the tile: at %v, %v, needing %v", e.Position(), e.Size(), e.MinSize())
 	}
 }

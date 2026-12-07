@@ -73,7 +73,8 @@ on the machine itself.
   a person: conflicts, pairing requests, large files waiting for an
   approval by project, peers that need an upgrade and parent folders
   whose disk is missing, each with a button to where it is dealt with.
-  Below are the active projects and the devices.
+  Below are the sync activity (see below), the active projects and the
+  devices.
 - **A parent folder** lists its projects, its rules (those for every
   project in it) and its details: the path, and the ID other machines
   join it with.
@@ -99,6 +100,25 @@ on the machine itself.
   selected machine lacks. Global rules, Trash, Rule history, Appearance
   and Diagnostics (the daemon, polled directories, stale locks) complete
   it.
+
+**Sync activity**, on Home and on a project's Overview, is a bar chart of
+what file sync moved: the last hour in five-minute bars, or the last 24
+hours in hourly ones, in bytes or in files, both ways, received or sent.
+On Home the bars are stacked by project, the busiest on top, and the
+eight busiest have a colour each; clicking a project in the legend shows
+it alone, and others clicked join it, until all are clicked off again. Bytes are on a logarithmic scale: a
+bar's height follows the logarithm of its total, and each project takes
+its share of that height. The current bar is drawn lighter and grows as
+files move: the panel follows the daemon's `WatchSyncActivity` stream
+while its page is on screen. Pointing at a bar gives its total; clicking
+it lists the files that moved then, with the way, the peer and the bytes.
+At the top right of the page, the time to reconcile is how long a change
+took to be in place on the other machine, smoothed over the last minute,
+over a sparkline of the last hour, a bar a minute. It follows the
+panel's direction: outgoing is this machine's changes reaching its
+peers, incoming is peers' changes reaching it, as each peer timed and
+reported them, and both is the two together. On a developer machine
+whose changes mostly come from another, incoming is the one to watch. The toggles are kept in the preferences.
 
 Rules are edited where they apply: global ones in Settings, a folder's
 on the folder, a project's on the project, where the rules inherited
