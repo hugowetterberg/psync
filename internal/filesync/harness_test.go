@@ -293,7 +293,8 @@ func eventually(tb testing.TB, what string, cond func() bool) {
 }
 
 // settled reports whether a peer has nothing left to tell any peer it is
-// connected to, for every project.
+// connected to, for every project, and every such peer has committed what
+// it applied.
 func (p *peer) settled(ctx context.Context) bool {
 	projects, err := p.Daemon.Index().Projects(ctx, p.folder.ID)
 	if err != nil {
@@ -311,8 +312,12 @@ func (p *peer) settled(ctx context.Context) bool {
 			return false
 		}
 
+		// In sync is the peer having applied everything, with the files in
+		// place. The durable watermark comes after the transaction that
+		// records the apply's trash, conflicts and index rows, which the
+		// tests read.
 		for _, ps := range status {
-			if ps.Connected && ps.Shares && !ps.InSync {
+			if ps.Connected && ps.Shares && (!ps.InSync || ps.Durable < ps.Target) {
 				return false
 			}
 		}
