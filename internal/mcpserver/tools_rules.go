@@ -74,6 +74,11 @@ type editRuleIn struct {
 	Pattern string `json:"pattern" jsonschema:"the new gitignore-syntax pattern"`
 }
 
+type promoteRuleIn struct {
+	ID string `json:"id" jsonschema:"the rule's ID, or a unique prefix of it"`
+	To string `json:"to" jsonschema:"parent (the project's parent folder) or global"`
+}
+
 type deleteRuleIn struct {
 	ID string `json:"id" jsonschema:"the rule's ID, or a unique prefix of it"`
 }
@@ -121,6 +126,17 @@ func (s *Server) addRuleTools() {
 		Description: "Change a rule's pattern. Recorded in the rule history, where the user can undo it.",
 		Annotations: &mcp.ToolAnnotations{IdempotentHint: true},
 	}, s.editRule)
+
+	mcp.AddTool(s.mcp, &mcp.Tool{
+		Name:  "promote_rule",
+		Title: "Promote a rule",
+		Description: "Move a rule to a broader tier: a project rule to its parent folder (parent) " +
+			"or to global, a parent folder rule to global. It keeps its ID, kind and pattern, " +
+			"and goes to the end of the new tier, where it takes precedence over the rules " +
+			"already there. Use it when a rule made for one project belongs to every project " +
+			"in the folder, or everywhere. Recorded in the rule history, where the user can undo it.",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: new(false)},
+	}, s.promoteRule)
 
 	mcp.AddTool(s.mcp, &mcp.Tool{
 		Name:        "delete_rule",
@@ -289,6 +305,33 @@ func (s *Server) editRule(
 	r, err := s.opts.Rules.Update(ctx, Actor, id, in.Pattern)
 	if err != nil {
 		return nil, RuleInfo{}, fmt.Errorf("edit rule: %w", err)
+	}
+
+	return nil, ruleInfo(r, s.peerNames(ctx)), nil
+}
+
+func (s *Server) promoteRule(
+	ctx context.Context, _ *mcp.CallToolRequest, in promoteRuleIn,
+) (*mcp.CallToolResult, RuleInfo, error) {
+	var to rules.Tier
+
+	switch strings.ToLower(in.To) {
+	case "parent", "folder":
+		to = rules.TierParent
+	case "global":
+		to = rules.TierGlobal
+	default:
+		return nil, RuleInfo{}, fmt.Errorf("to must be parent or global, not %q", in.To)
+	}
+
+	id, err := s.opts.Rules.ResolveID(ctx, in.ID)
+	if err != nil {
+		return nil, RuleInfo{}, fmt.Errorf("rule %q: %w", in.ID, err)
+	}
+
+	r, err := s.opts.Rules.Promote(ctx, Actor, id, to)
+	if err != nil {
+		return nil, RuleInfo{}, fmt.Errorf("promote rule: %w", err)
 	}
 
 	return nil, ruleInfo(r, s.peerNames(ctx)), nil

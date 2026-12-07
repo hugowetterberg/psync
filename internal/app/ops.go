@@ -293,6 +293,17 @@ func (s *Session) EditRule(ctx context.Context, id, pattern string) (*localv1.Ru
 	return res.GetRule(), nil
 }
 
+// PromoteRule moves a rule to a broader tier: RULE_TIER_PARENT for a
+// project rule, RULE_TIER_GLOBAL for a project or parent folder rule.
+func (s *Session) PromoteRule(ctx context.Context, id string, tier localv1.RuleTier) (*localv1.Rule, error) {
+	res, err := s.c.Rules.PromoteRule(ctx, &localv1.PromoteRuleRequest{Id: id, Tier: tier, Actor: Actor})
+	if err != nil {
+		return nil, fmt.Errorf("promote rule: %w", err)
+	}
+
+	return res.GetRule(), nil
+}
+
 // DeleteRule deletes a rule.
 func (s *Session) DeleteRule(ctx context.Context, id string) error {
 	_, err := s.c.Rules.DeleteRule(ctx, &localv1.DeleteRuleRequest{Id: id, Actor: Actor})

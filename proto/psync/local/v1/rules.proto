@@ -15,6 +15,12 @@ service RuleService {
   rpc AddRule(AddRuleRequest) returns (AddRuleResponse);
   // UpdateRule changes a rule's pattern.
   rpc UpdateRule(UpdateRuleRequest) returns (UpdateRuleResponse);
+  // PromoteRule moves a rule to a broader tier, keeping its ID, kind and
+  // pattern: a project rule to its parent folder or to global, a parent
+  // folder rule to global. The rule goes to the end of the target scope,
+  // where it takes precedence over the rules already there. It is recorded
+  // as an edit, which can be undone.
+  rpc PromoteRule(PromoteRuleRequest) returns (PromoteRuleResponse);
   // DeleteRule deletes a rule.
   rpc DeleteRule(DeleteRuleRequest) returns (DeleteRuleResponse);
   // ListRuleHistory lists changes to rules and approvals, newest first.
@@ -102,6 +108,19 @@ message UpdateRuleRequest {
 }
 
 message UpdateRuleResponse {
+  Rule rule = 1;
+}
+
+message PromoteRuleRequest {
+  // The rule's ID, or a prefix of it that only it has.
+  string id = 1;
+  // The tier to move it to: RULE_TIER_PARENT for a project rule,
+  // RULE_TIER_GLOBAL for a project or parent folder rule.
+  RuleTier tier = 2;
+  string actor = 3;
+}
+
+message PromoteRuleResponse {
   Rule rule = 1;
 }
 

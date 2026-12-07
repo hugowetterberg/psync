@@ -677,6 +677,113 @@ func (x *UpdateRuleResponse) GetRule() *Rule {
 	return nil
 }
 
+type PromoteRuleRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The rule's ID, or a prefix of it that only it has.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The tier to move it to: RULE_TIER_PARENT for a project rule,
+	// RULE_TIER_GLOBAL for a project or parent folder rule.
+	Tier          RuleTier `protobuf:"varint,2,opt,name=tier,proto3,enum=psync.local.v1.RuleTier" json:"tier,omitempty"`
+	Actor         string   `protobuf:"bytes,3,opt,name=actor,proto3" json:"actor,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PromoteRuleRequest) Reset() {
+	*x = PromoteRuleRequest{}
+	mi := &file_psync_local_v1_rules_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PromoteRuleRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PromoteRuleRequest) ProtoMessage() {}
+
+func (x *PromoteRuleRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_rules_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PromoteRuleRequest.ProtoReflect.Descriptor instead.
+func (*PromoteRuleRequest) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *PromoteRuleRequest) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *PromoteRuleRequest) GetTier() RuleTier {
+	if x != nil {
+		return x.Tier
+	}
+	return RuleTier_RULE_TIER_UNSPECIFIED
+}
+
+func (x *PromoteRuleRequest) GetActor() string {
+	if x != nil {
+		return x.Actor
+	}
+	return ""
+}
+
+type PromoteRuleResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Rule          *Rule                  `protobuf:"bytes,1,opt,name=rule,proto3" json:"rule,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PromoteRuleResponse) Reset() {
+	*x = PromoteRuleResponse{}
+	mi := &file_psync_local_v1_rules_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PromoteRuleResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PromoteRuleResponse) ProtoMessage() {}
+
+func (x *PromoteRuleResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_psync_local_v1_rules_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PromoteRuleResponse.ProtoReflect.Descriptor instead.
+func (*PromoteRuleResponse) Descriptor() ([]byte, []int) {
+	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *PromoteRuleResponse) GetRule() *Rule {
+	if x != nil {
+		return x.Rule
+	}
+	return nil
+}
+
 type DeleteRuleRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The rule's ID, or a prefix of it that only it has.
@@ -688,7 +795,7 @@ type DeleteRuleRequest struct {
 
 func (x *DeleteRuleRequest) Reset() {
 	*x = DeleteRuleRequest{}
-	mi := &file_psync_local_v1_rules_proto_msgTypes[8]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -700,7 +807,7 @@ func (x *DeleteRuleRequest) String() string {
 func (*DeleteRuleRequest) ProtoMessage() {}
 
 func (x *DeleteRuleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_psync_local_v1_rules_proto_msgTypes[8]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -713,7 +820,7 @@ func (x *DeleteRuleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRuleRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRuleRequest) Descriptor() ([]byte, []int) {
-	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{8}
+	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DeleteRuleRequest) GetId() string {
@@ -738,7 +845,7 @@ type DeleteRuleResponse struct {
 
 func (x *DeleteRuleResponse) Reset() {
 	*x = DeleteRuleResponse{}
-	mi := &file_psync_local_v1_rules_proto_msgTypes[9]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -750,7 +857,7 @@ func (x *DeleteRuleResponse) String() string {
 func (*DeleteRuleResponse) ProtoMessage() {}
 
 func (x *DeleteRuleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_psync_local_v1_rules_proto_msgTypes[9]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -763,7 +870,7 @@ func (x *DeleteRuleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRuleResponse.ProtoReflect.Descriptor instead.
 func (*DeleteRuleResponse) Descriptor() ([]byte, []int) {
-	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{9}
+	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{11}
 }
 
 // RuleSnapshot is a rule as it was before or after a change.
@@ -781,7 +888,7 @@ type RuleSnapshot struct {
 
 func (x *RuleSnapshot) Reset() {
 	*x = RuleSnapshot{}
-	mi := &file_psync_local_v1_rules_proto_msgTypes[10]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -793,7 +900,7 @@ func (x *RuleSnapshot) String() string {
 func (*RuleSnapshot) ProtoMessage() {}
 
 func (x *RuleSnapshot) ProtoReflect() protoreflect.Message {
-	mi := &file_psync_local_v1_rules_proto_msgTypes[10]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -806,7 +913,7 @@ func (x *RuleSnapshot) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuleSnapshot.ProtoReflect.Descriptor instead.
 func (*RuleSnapshot) Descriptor() ([]byte, []int) {
-	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{10}
+	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *RuleSnapshot) GetKind() RuleKind {
@@ -876,7 +983,7 @@ type RuleChange struct {
 
 func (x *RuleChange) Reset() {
 	*x = RuleChange{}
-	mi := &file_psync_local_v1_rules_proto_msgTypes[11]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -888,7 +995,7 @@ func (x *RuleChange) String() string {
 func (*RuleChange) ProtoMessage() {}
 
 func (x *RuleChange) ProtoReflect() protoreflect.Message {
-	mi := &file_psync_local_v1_rules_proto_msgTypes[11]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -901,7 +1008,7 @@ func (x *RuleChange) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RuleChange.ProtoReflect.Descriptor instead.
 func (*RuleChange) Descriptor() ([]byte, []int) {
-	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{11}
+	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *RuleChange) GetId() int64 {
@@ -995,7 +1102,7 @@ type ListRuleHistoryRequest struct {
 
 func (x *ListRuleHistoryRequest) Reset() {
 	*x = ListRuleHistoryRequest{}
-	mi := &file_psync_local_v1_rules_proto_msgTypes[12]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1007,7 +1114,7 @@ func (x *ListRuleHistoryRequest) String() string {
 func (*ListRuleHistoryRequest) ProtoMessage() {}
 
 func (x *ListRuleHistoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_psync_local_v1_rules_proto_msgTypes[12]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1020,7 +1127,7 @@ func (x *ListRuleHistoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRuleHistoryRequest.ProtoReflect.Descriptor instead.
 func (*ListRuleHistoryRequest) Descriptor() ([]byte, []int) {
-	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{12}
+	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListRuleHistoryRequest) GetRuleId() string {
@@ -1053,7 +1160,7 @@ type ListRuleHistoryResponse struct {
 
 func (x *ListRuleHistoryResponse) Reset() {
 	*x = ListRuleHistoryResponse{}
-	mi := &file_psync_local_v1_rules_proto_msgTypes[13]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1065,7 +1172,7 @@ func (x *ListRuleHistoryResponse) String() string {
 func (*ListRuleHistoryResponse) ProtoMessage() {}
 
 func (x *ListRuleHistoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_psync_local_v1_rules_proto_msgTypes[13]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1078,7 +1185,7 @@ func (x *ListRuleHistoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRuleHistoryResponse.ProtoReflect.Descriptor instead.
 func (*ListRuleHistoryResponse) Descriptor() ([]byte, []int) {
-	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{13}
+	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListRuleHistoryResponse) GetChanges() []*RuleChange {
@@ -1098,7 +1205,7 @@ type UndoRuleChangeRequest struct {
 
 func (x *UndoRuleChangeRequest) Reset() {
 	*x = UndoRuleChangeRequest{}
-	mi := &file_psync_local_v1_rules_proto_msgTypes[14]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1110,7 +1217,7 @@ func (x *UndoRuleChangeRequest) String() string {
 func (*UndoRuleChangeRequest) ProtoMessage() {}
 
 func (x *UndoRuleChangeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_psync_local_v1_rules_proto_msgTypes[14]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1123,7 +1230,7 @@ func (x *UndoRuleChangeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UndoRuleChangeRequest.ProtoReflect.Descriptor instead.
 func (*UndoRuleChangeRequest) Descriptor() ([]byte, []int) {
-	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{14}
+	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *UndoRuleChangeRequest) GetId() int64 {
@@ -1150,7 +1257,7 @@ type UndoRuleChangeResponse struct {
 
 func (x *UndoRuleChangeResponse) Reset() {
 	*x = UndoRuleChangeResponse{}
-	mi := &file_psync_local_v1_rules_proto_msgTypes[15]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1162,7 +1269,7 @@ func (x *UndoRuleChangeResponse) String() string {
 func (*UndoRuleChangeResponse) ProtoMessage() {}
 
 func (x *UndoRuleChangeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_psync_local_v1_rules_proto_msgTypes[15]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1175,7 +1282,7 @@ func (x *UndoRuleChangeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UndoRuleChangeResponse.ProtoReflect.Descriptor instead.
 func (*UndoRuleChangeResponse) Descriptor() ([]byte, []int) {
-	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{15}
+	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *UndoRuleChangeResponse) GetChange() *RuleChange {
@@ -1197,7 +1304,7 @@ type ListPendingLargeFilesRequest struct {
 
 func (x *ListPendingLargeFilesRequest) Reset() {
 	*x = ListPendingLargeFilesRequest{}
-	mi := &file_psync_local_v1_rules_proto_msgTypes[16]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1209,7 +1316,7 @@ func (x *ListPendingLargeFilesRequest) String() string {
 func (*ListPendingLargeFilesRequest) ProtoMessage() {}
 
 func (x *ListPendingLargeFilesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_psync_local_v1_rules_proto_msgTypes[16]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1222,7 +1329,7 @@ func (x *ListPendingLargeFilesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPendingLargeFilesRequest.ProtoReflect.Descriptor instead.
 func (*ListPendingLargeFilesRequest) Descriptor() ([]byte, []int) {
-	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{16}
+	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ListPendingLargeFilesRequest) GetFolder() string {
@@ -1251,7 +1358,7 @@ type PendingLargeFile struct {
 
 func (x *PendingLargeFile) Reset() {
 	*x = PendingLargeFile{}
-	mi := &file_psync_local_v1_rules_proto_msgTypes[17]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1263,7 +1370,7 @@ func (x *PendingLargeFile) String() string {
 func (*PendingLargeFile) ProtoMessage() {}
 
 func (x *PendingLargeFile) ProtoReflect() protoreflect.Message {
-	mi := &file_psync_local_v1_rules_proto_msgTypes[17]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1276,7 +1383,7 @@ func (x *PendingLargeFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PendingLargeFile.ProtoReflect.Descriptor instead.
 func (*PendingLargeFile) Descriptor() ([]byte, []int) {
-	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{17}
+	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *PendingLargeFile) GetFolderId() string {
@@ -1318,7 +1425,7 @@ type ListPendingLargeFilesResponse struct {
 
 func (x *ListPendingLargeFilesResponse) Reset() {
 	*x = ListPendingLargeFilesResponse{}
-	mi := &file_psync_local_v1_rules_proto_msgTypes[18]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1330,7 +1437,7 @@ func (x *ListPendingLargeFilesResponse) String() string {
 func (*ListPendingLargeFilesResponse) ProtoMessage() {}
 
 func (x *ListPendingLargeFilesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_psync_local_v1_rules_proto_msgTypes[18]
+	mi := &file_psync_local_v1_rules_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1343,7 +1450,7 @@ func (x *ListPendingLargeFilesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPendingLargeFilesResponse.ProtoReflect.Descriptor instead.
 func (*ListPendingLargeFilesResponse) Descriptor() ([]byte, []int) {
-	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{18}
+	return file_psync_local_v1_rules_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ListPendingLargeFilesResponse) GetFiles() []*PendingLargeFile {
@@ -1398,6 +1505,12 @@ const file_psync_local_v1_rules_proto_rawDesc = "" +
 	"\apattern\x18\x02 \x01(\tR\apattern\x12\x14\n" +
 	"\x05actor\x18\x03 \x01(\tR\x05actor\">\n" +
 	"\x12UpdateRuleResponse\x12(\n" +
+	"\x04rule\x18\x01 \x01(\v2\x14.psync.local.v1.RuleR\x04rule\"h\n" +
+	"\x12PromoteRuleRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12,\n" +
+	"\x04tier\x18\x02 \x01(\x0e2\x18.psync.local.v1.RuleTierR\x04tier\x12\x14\n" +
+	"\x05actor\x18\x03 \x01(\tR\x05actor\"?\n" +
+	"\x13PromoteRuleResponse\x12(\n" +
 	"\x04rule\x18\x01 \x01(\v2\x14.psync.local.v1.RuleR\x04rule\"9\n" +
 	"\x11DeleteRuleRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
@@ -1464,12 +1577,13 @@ const file_psync_local_v1_rules_proto_rawDesc = "" +
 	"\x0fRULE_ACTION_ADD\x10\x01\x12\x14\n" +
 	"\x10RULE_ACTION_EDIT\x10\x02\x12\x16\n" +
 	"\x12RULE_ACTION_DELETE\x10\x03\x12\x14\n" +
-	"\x10RULE_ACTION_UNDO\x10\x042\x90\x05\n" +
+	"\x10RULE_ACTION_UNDO\x10\x042\xe8\x05\n" +
 	"\vRuleService\x12P\n" +
 	"\tListRules\x12 .psync.local.v1.ListRulesRequest\x1a!.psync.local.v1.ListRulesResponse\x12J\n" +
 	"\aAddRule\x12\x1e.psync.local.v1.AddRuleRequest\x1a\x1f.psync.local.v1.AddRuleResponse\x12S\n" +
 	"\n" +
-	"UpdateRule\x12!.psync.local.v1.UpdateRuleRequest\x1a\".psync.local.v1.UpdateRuleResponse\x12S\n" +
+	"UpdateRule\x12!.psync.local.v1.UpdateRuleRequest\x1a\".psync.local.v1.UpdateRuleResponse\x12V\n" +
+	"\vPromoteRule\x12\".psync.local.v1.PromoteRuleRequest\x1a#.psync.local.v1.PromoteRuleResponse\x12S\n" +
 	"\n" +
 	"DeleteRule\x12!.psync.local.v1.DeleteRuleRequest\x1a\".psync.local.v1.DeleteRuleResponse\x12b\n" +
 	"\x0fListRuleHistory\x12&.psync.local.v1.ListRuleHistoryRequest\x1a'.psync.local.v1.ListRuleHistoryResponse\x12_\n" +
@@ -1491,7 +1605,7 @@ func file_psync_local_v1_rules_proto_rawDescGZIP() []byte {
 }
 
 var file_psync_local_v1_rules_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_psync_local_v1_rules_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_psync_local_v1_rules_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_psync_local_v1_rules_proto_goTypes = []any{
 	(RuleKind)(0),                         // 0: psync.local.v1.RuleKind
 	(RuleTier)(0),                         // 1: psync.local.v1.RuleTier
@@ -1504,24 +1618,26 @@ var file_psync_local_v1_rules_proto_goTypes = []any{
 	(*AddRuleResponse)(nil),               // 8: psync.local.v1.AddRuleResponse
 	(*UpdateRuleRequest)(nil),             // 9: psync.local.v1.UpdateRuleRequest
 	(*UpdateRuleResponse)(nil),            // 10: psync.local.v1.UpdateRuleResponse
-	(*DeleteRuleRequest)(nil),             // 11: psync.local.v1.DeleteRuleRequest
-	(*DeleteRuleResponse)(nil),            // 12: psync.local.v1.DeleteRuleResponse
-	(*RuleSnapshot)(nil),                  // 13: psync.local.v1.RuleSnapshot
-	(*RuleChange)(nil),                    // 14: psync.local.v1.RuleChange
-	(*ListRuleHistoryRequest)(nil),        // 15: psync.local.v1.ListRuleHistoryRequest
-	(*ListRuleHistoryResponse)(nil),       // 16: psync.local.v1.ListRuleHistoryResponse
-	(*UndoRuleChangeRequest)(nil),         // 17: psync.local.v1.UndoRuleChangeRequest
-	(*UndoRuleChangeResponse)(nil),        // 18: psync.local.v1.UndoRuleChangeResponse
-	(*ListPendingLargeFilesRequest)(nil),  // 19: psync.local.v1.ListPendingLargeFilesRequest
-	(*PendingLargeFile)(nil),              // 20: psync.local.v1.PendingLargeFile
-	(*ListPendingLargeFilesResponse)(nil), // 21: psync.local.v1.ListPendingLargeFilesResponse
-	(*timestamppb.Timestamp)(nil),         // 22: google.protobuf.Timestamp
+	(*PromoteRuleRequest)(nil),            // 11: psync.local.v1.PromoteRuleRequest
+	(*PromoteRuleResponse)(nil),           // 12: psync.local.v1.PromoteRuleResponse
+	(*DeleteRuleRequest)(nil),             // 13: psync.local.v1.DeleteRuleRequest
+	(*DeleteRuleResponse)(nil),            // 14: psync.local.v1.DeleteRuleResponse
+	(*RuleSnapshot)(nil),                  // 15: psync.local.v1.RuleSnapshot
+	(*RuleChange)(nil),                    // 16: psync.local.v1.RuleChange
+	(*ListRuleHistoryRequest)(nil),        // 17: psync.local.v1.ListRuleHistoryRequest
+	(*ListRuleHistoryResponse)(nil),       // 18: psync.local.v1.ListRuleHistoryResponse
+	(*UndoRuleChangeRequest)(nil),         // 19: psync.local.v1.UndoRuleChangeRequest
+	(*UndoRuleChangeResponse)(nil),        // 20: psync.local.v1.UndoRuleChangeResponse
+	(*ListPendingLargeFilesRequest)(nil),  // 21: psync.local.v1.ListPendingLargeFilesRequest
+	(*PendingLargeFile)(nil),              // 22: psync.local.v1.PendingLargeFile
+	(*ListPendingLargeFilesResponse)(nil), // 23: psync.local.v1.ListPendingLargeFilesResponse
+	(*timestamppb.Timestamp)(nil),         // 24: google.protobuf.Timestamp
 }
 var file_psync_local_v1_rules_proto_depIdxs = []int32{
 	1,  // 0: psync.local.v1.RuleScope.tier:type_name -> psync.local.v1.RuleTier
 	0,  // 1: psync.local.v1.Rule.kind:type_name -> psync.local.v1.RuleKind
 	1,  // 2: psync.local.v1.Rule.tier:type_name -> psync.local.v1.RuleTier
-	22, // 3: psync.local.v1.Rule.modified:type_name -> google.protobuf.Timestamp
+	24, // 3: psync.local.v1.Rule.modified:type_name -> google.protobuf.Timestamp
 	0,  // 4: psync.local.v1.ListRulesRequest.kind:type_name -> psync.local.v1.RuleKind
 	3,  // 5: psync.local.v1.ListRulesRequest.applies_to:type_name -> psync.local.v1.RuleScope
 	4,  // 6: psync.local.v1.ListRulesResponse.rules:type_name -> psync.local.v1.Rule
@@ -1529,34 +1645,38 @@ var file_psync_local_v1_rules_proto_depIdxs = []int32{
 	3,  // 8: psync.local.v1.AddRuleRequest.scope:type_name -> psync.local.v1.RuleScope
 	4,  // 9: psync.local.v1.AddRuleResponse.rule:type_name -> psync.local.v1.Rule
 	4,  // 10: psync.local.v1.UpdateRuleResponse.rule:type_name -> psync.local.v1.Rule
-	0,  // 11: psync.local.v1.RuleSnapshot.kind:type_name -> psync.local.v1.RuleKind
-	1,  // 12: psync.local.v1.RuleSnapshot.tier:type_name -> psync.local.v1.RuleTier
-	22, // 13: psync.local.v1.RuleChange.at:type_name -> google.protobuf.Timestamp
-	2,  // 14: psync.local.v1.RuleChange.action:type_name -> psync.local.v1.RuleAction
-	13, // 15: psync.local.v1.RuleChange.before:type_name -> psync.local.v1.RuleSnapshot
-	13, // 16: psync.local.v1.RuleChange.after:type_name -> psync.local.v1.RuleSnapshot
-	14, // 17: psync.local.v1.ListRuleHistoryResponse.changes:type_name -> psync.local.v1.RuleChange
-	14, // 18: psync.local.v1.UndoRuleChangeResponse.change:type_name -> psync.local.v1.RuleChange
-	20, // 19: psync.local.v1.ListPendingLargeFilesResponse.files:type_name -> psync.local.v1.PendingLargeFile
-	5,  // 20: psync.local.v1.RuleService.ListRules:input_type -> psync.local.v1.ListRulesRequest
-	7,  // 21: psync.local.v1.RuleService.AddRule:input_type -> psync.local.v1.AddRuleRequest
-	9,  // 22: psync.local.v1.RuleService.UpdateRule:input_type -> psync.local.v1.UpdateRuleRequest
-	11, // 23: psync.local.v1.RuleService.DeleteRule:input_type -> psync.local.v1.DeleteRuleRequest
-	15, // 24: psync.local.v1.RuleService.ListRuleHistory:input_type -> psync.local.v1.ListRuleHistoryRequest
-	17, // 25: psync.local.v1.RuleService.UndoRuleChange:input_type -> psync.local.v1.UndoRuleChangeRequest
-	19, // 26: psync.local.v1.RuleService.ListPendingLargeFiles:input_type -> psync.local.v1.ListPendingLargeFilesRequest
-	6,  // 27: psync.local.v1.RuleService.ListRules:output_type -> psync.local.v1.ListRulesResponse
-	8,  // 28: psync.local.v1.RuleService.AddRule:output_type -> psync.local.v1.AddRuleResponse
-	10, // 29: psync.local.v1.RuleService.UpdateRule:output_type -> psync.local.v1.UpdateRuleResponse
-	12, // 30: psync.local.v1.RuleService.DeleteRule:output_type -> psync.local.v1.DeleteRuleResponse
-	16, // 31: psync.local.v1.RuleService.ListRuleHistory:output_type -> psync.local.v1.ListRuleHistoryResponse
-	18, // 32: psync.local.v1.RuleService.UndoRuleChange:output_type -> psync.local.v1.UndoRuleChangeResponse
-	21, // 33: psync.local.v1.RuleService.ListPendingLargeFiles:output_type -> psync.local.v1.ListPendingLargeFilesResponse
-	27, // [27:34] is the sub-list for method output_type
-	20, // [20:27] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	1,  // 11: psync.local.v1.PromoteRuleRequest.tier:type_name -> psync.local.v1.RuleTier
+	4,  // 12: psync.local.v1.PromoteRuleResponse.rule:type_name -> psync.local.v1.Rule
+	0,  // 13: psync.local.v1.RuleSnapshot.kind:type_name -> psync.local.v1.RuleKind
+	1,  // 14: psync.local.v1.RuleSnapshot.tier:type_name -> psync.local.v1.RuleTier
+	24, // 15: psync.local.v1.RuleChange.at:type_name -> google.protobuf.Timestamp
+	2,  // 16: psync.local.v1.RuleChange.action:type_name -> psync.local.v1.RuleAction
+	15, // 17: psync.local.v1.RuleChange.before:type_name -> psync.local.v1.RuleSnapshot
+	15, // 18: psync.local.v1.RuleChange.after:type_name -> psync.local.v1.RuleSnapshot
+	16, // 19: psync.local.v1.ListRuleHistoryResponse.changes:type_name -> psync.local.v1.RuleChange
+	16, // 20: psync.local.v1.UndoRuleChangeResponse.change:type_name -> psync.local.v1.RuleChange
+	22, // 21: psync.local.v1.ListPendingLargeFilesResponse.files:type_name -> psync.local.v1.PendingLargeFile
+	5,  // 22: psync.local.v1.RuleService.ListRules:input_type -> psync.local.v1.ListRulesRequest
+	7,  // 23: psync.local.v1.RuleService.AddRule:input_type -> psync.local.v1.AddRuleRequest
+	9,  // 24: psync.local.v1.RuleService.UpdateRule:input_type -> psync.local.v1.UpdateRuleRequest
+	11, // 25: psync.local.v1.RuleService.PromoteRule:input_type -> psync.local.v1.PromoteRuleRequest
+	13, // 26: psync.local.v1.RuleService.DeleteRule:input_type -> psync.local.v1.DeleteRuleRequest
+	17, // 27: psync.local.v1.RuleService.ListRuleHistory:input_type -> psync.local.v1.ListRuleHistoryRequest
+	19, // 28: psync.local.v1.RuleService.UndoRuleChange:input_type -> psync.local.v1.UndoRuleChangeRequest
+	21, // 29: psync.local.v1.RuleService.ListPendingLargeFiles:input_type -> psync.local.v1.ListPendingLargeFilesRequest
+	6,  // 30: psync.local.v1.RuleService.ListRules:output_type -> psync.local.v1.ListRulesResponse
+	8,  // 31: psync.local.v1.RuleService.AddRule:output_type -> psync.local.v1.AddRuleResponse
+	10, // 32: psync.local.v1.RuleService.UpdateRule:output_type -> psync.local.v1.UpdateRuleResponse
+	12, // 33: psync.local.v1.RuleService.PromoteRule:output_type -> psync.local.v1.PromoteRuleResponse
+	14, // 34: psync.local.v1.RuleService.DeleteRule:output_type -> psync.local.v1.DeleteRuleResponse
+	18, // 35: psync.local.v1.RuleService.ListRuleHistory:output_type -> psync.local.v1.ListRuleHistoryResponse
+	20, // 36: psync.local.v1.RuleService.UndoRuleChange:output_type -> psync.local.v1.UndoRuleChangeResponse
+	23, // 37: psync.local.v1.RuleService.ListPendingLargeFiles:output_type -> psync.local.v1.ListPendingLargeFilesResponse
+	30, // [30:38] is the sub-list for method output_type
+	22, // [22:30] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_psync_local_v1_rules_proto_init() }
@@ -1570,7 +1690,7 @@ func file_psync_local_v1_rules_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_psync_local_v1_rules_proto_rawDesc), len(file_psync_local_v1_rules_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   19,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

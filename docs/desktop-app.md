@@ -123,7 +123,9 @@ whose changes mostly come from another, incoming is the one to watch. The toggle
 Rules are edited where they apply: global ones in Settings, a folder's
 on the folder, a project's on the project, where the rules inherited
 from the wider scopes are listed too, folded, with a link to where they
-are edited. A change shows a note at the foot of the window with Undo.
+are edited. A project rule's menu also moves it to the parent folder or
+makes it global, and a folder rule's makes it global (approvals stay in
+their project). A change shows a note at the foot of the window with Undo.
 The rule history, with changes made here (as `app`), over MCP (as `mcp`),
 from the CLI and by peers, opens from History on a folder or project,
 for that scope, or in Settings for all of it; Undo puts a rule back as

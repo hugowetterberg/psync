@@ -406,7 +406,7 @@ func TestNoPeerOrAdminTools(t *testing.T) {
 
 	want := []string{
 		"activate_project", "add_rule", "approve_large_file", "delete_rule", "edit_rule",
-		"list_conflicts", "list_large_files", "list_rules", "list_trash", "resolve_conflict",
+		"list_conflicts", "list_large_files", "list_rules", "list_trash", "promote_rule", "resolve_conflict",
 		"restore_trash", "rule_history", "show_conflict", "status", "sync_directory", "sync_status",
 	}
 

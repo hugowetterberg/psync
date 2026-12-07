@@ -601,3 +601,56 @@ SELECT coalesce(max(ack_seq), 0) >= coalesce((SELECT max(seq) FROM rule), 0) FRO
 		}
 	}
 }
+
+// TestPromotionReplicates: a project rule promoted to global on one peer
+// is promoted on the other, under the same ID, and the history there
+// records it as an edit from the peer.
+func TestPromotionReplicates(t *testing.T) {
+	ctx := t.Context()
+	a, b := pair(t)
+
+	id := addRule(t, a, localv1.RuleKind_RULE_KIND_IGNORE, projectScope, "*.bak")
+
+	ruleOn := func(p *peer) *localv1.Rule {
+		res, err := p.Client.Rules.ListRules(ctx, &localv1.ListRulesRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, r := range res.GetRules() {
+			if r.GetId() == id {
+				return r
+			}
+		}
+
+		return nil
+	}
+
+	eventually(t, "b has the project rule", func() bool { return ruleOn(b) != nil })
+
+	_, err := a.Client.Rules.PromoteRule(ctx, &localv1.PromoteRuleRequest{
+		Id: id[:8], Tier: localv1.RuleTier_RULE_TIER_GLOBAL, Actor: "test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	eventually(t, "b has the rule in the global tier", func() bool {
+		r := ruleOn(b)
+
+		return r != nil && r.GetTier() == localv1.RuleTier_RULE_TIER_GLOBAL &&
+			r.GetFolderId() == "" && r.GetProject() == "" && r.GetPattern() == "*.bak"
+	})
+
+	hist, err := b.Client.Rules.ListRuleHistory(ctx, &localv1.ListRuleHistoryRequest{RuleId: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c := hist.GetChanges()[0]
+	if !c.GetFromPeer() || c.GetAction() != localv1.RuleAction_RULE_ACTION_EDIT ||
+		c.GetBefore().GetTier() != localv1.RuleTier_RULE_TIER_PROJECT ||
+		c.GetAfter().GetTier() != localv1.RuleTier_RULE_TIER_GLOBAL {
+		t.Errorf("b's newest change to the rule = %v", c)
+	}
+}

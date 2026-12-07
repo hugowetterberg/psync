@@ -28,6 +28,10 @@ var ErrAmbiguousID = errors.New("ambiguous rule ID")
 // together.
 var ErrInvalidRule = errors.New("invalid rule")
 
+// ErrInvalidPromotion is returned for a promotion to a tier that is not
+// broader than the rule's own.
+var ErrInvalidPromotion = errors.New("invalid rule promotion")
+
 // DefaultLargeFileLimit is the size above which a file is synced only when
 // an approval in its project matches it.
 const DefaultLargeFileLimit int64 = 100 << 20
@@ -291,15 +295,9 @@ func (s *Store) AddBy(
 	var out Row
 
 	err = s.write(ctx, func(w *writer) error {
-		var pos int64
-
-		err := w.tx.QueryRowContext(ctx, `
-SELECT coalesce(max(position), 0) + 1 FROM rule
-WHERE kind = ? AND tier = ? AND folder_id IS ? AND project IS ?`,
-			kind, scope.Tier, nullable(scope.FolderID), nullable(scope.Project),
-		).Scan(&pos)
+		pos, err := nextPosition(ctx, w.tx, kind, scope)
 		if err != nil {
-			return fmt.Errorf("find rule position: %w", err)
+			return err
 		}
 
 		out = Row{
@@ -351,6 +349,111 @@ func (s *Store) Update(
 	}
 
 	return out.stored()
+}
+
+// Promote moves a rule to a broader tier: a project rule to its parent
+// folder or to global, a parent folder rule to global. The rule keeps its
+// ID, kind and pattern, and goes to the end of the target scope, where it
+// takes precedence over the rules already there. A project rule promoted
+// to the folder tier keeps the project's parent folder. Any other move,
+// including one to the tier the rule already has, is refused with
+// ErrInvalidPromotion.
+func (s *Store) Promote(
+	ctx context.Context, actor Actor, id string, to Tier,
+) (StoredRule, error) {
+	var out Row
+
+	err := s.write(ctx, func(w *writer) error {
+		old, ok, err := getRow(ctx, w.tx, id)
+		if err != nil {
+			return err
+		}
+
+		if !ok || old.Deleted {
+			return fmt.Errorf("%w: %s", ErrNotFound, id)
+		}
+
+		scope, err := promotedScope(old.Scope, to)
+		if err != nil {
+			return err
+		}
+
+		err = validateKindScope(old.Kind, scope)
+		if err != nil {
+			return err
+		}
+
+		pos, err := nextPosition(ctx, w.tx, old.Kind, scope)
+		if err != nil {
+			return err
+		}
+
+		out = old
+		out.Scope = scope
+		out.Position = pos
+
+		return w.localChange(&old, &out, actor, 0)
+	})
+	if err != nil {
+		return StoredRule{}, err
+	}
+
+	return out.stored()
+}
+
+// promotedScope is the scope a rule in from moves to when promoted to the
+// tier to.
+func promotedScope(from Scope, to Tier) (Scope, error) {
+	if !to.Valid() {
+		return Scope{}, fmt.Errorf("%w: unknown tier %q", ErrInvalidPromotion, to)
+	}
+
+	if tierRank(to) >= tierRank(from.Tier) {
+		return Scope{}, fmt.Errorf("%w: a %s rule cannot move to the %s tier",
+			ErrInvalidPromotion, from.Tier, to)
+	}
+
+	switch to {
+	case TierGlobal:
+		return Global(), nil
+	case TierParent:
+		return ParentFolder(from.FolderID), nil
+	case TierProject, TierDefault:
+	}
+
+	return Scope{}, fmt.Errorf("%w: a rule cannot move to the %s tier", ErrInvalidPromotion, to)
+}
+
+// tierRank orders the stored tiers from the broadest to the narrowest.
+func tierRank(t Tier) int {
+	switch t {
+	case TierGlobal:
+		return 0
+	case TierParent:
+		return 1
+	case TierProject:
+		return 2
+	case TierDefault:
+	}
+
+	return -1
+}
+
+// nextPosition is the position after the last rule of a kind in a scope,
+// tombstones included.
+func nextPosition(ctx context.Context, tx *sql.Tx, kind Kind, scope Scope) (int64, error) {
+	var pos int64
+
+	err := tx.QueryRowContext(ctx, `
+SELECT coalesce(max(position), 0) + 1 FROM rule
+WHERE kind = ? AND tier = ? AND folder_id IS ? AND project IS ?`,
+		kind, scope.Tier, nullable(scope.FolderID), nullable(scope.Project),
+	).Scan(&pos)
+	if err != nil {
+		return 0, fmt.Errorf("find rule position: %w", err)
+	}
+
+	return pos, nil
 }
 
 // Delete removes a rule, leaving a tombstone that replicates the deletion.

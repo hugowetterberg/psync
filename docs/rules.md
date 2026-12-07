@@ -39,6 +39,27 @@ platform-specific binaries, and what Syncthing leaves behind (see
 vendored dependencies and build output (`vendor/`, `target/`,
 `.terraform/`, `.gradle/`, `.next/`).
 
+## Promotion
+
+A rule can be promoted to a broader tier: a project rule to its parent
+folder or to global, a parent folder rule to global
+(`rules.Store.Promote`). Promotion is an edit of the rule, not a new one:
+it keeps its ID, kind and pattern, its version is bumped as any local
+change's is, and it replicates like any other edit. A project rule moved
+to the folder tier goes to the project's own parent folder. The rule goes
+to the end of the target scope, where it takes precedence over the rules
+already there.
+
+Any other move is refused with `rules.ErrInvalidPromotion`: to the tier
+the rule already has, to a narrower one, or to the defaults. Approvals
+belong to a project and cannot be promoted.
+
+The history records a promotion as an `edit` whose snapshots show the
+scope before and after it. Undoing it puts the rule back in its old scope
+at its old position. If another rule has taken that position since, as a
+rule added to a project after one was promoted out of it does, the
+restored rule goes to the end of the scope instead of tying with it.
+
 ## Replicated rows
 
 Every rule is a row of the `rule` table with a **version vector**, as an
@@ -141,8 +162,8 @@ under its old ID with a fresh version.
 
 ## Local API and CLI
 
-The local API's `psync.local.v1.RuleService` lists, adds, edits and
-deletes rules, lists the history and undoes a change, and lists the
+The local API's `psync.local.v1.RuleService` lists, adds, edits, promotes
+and deletes rules, lists the history and undoes a change, and lists the
 pending large files. `--folder` (and the API's `folder` fields) take a
 parent folder's shared ID or its local path.
 
@@ -151,6 +172,7 @@ psync rules list [--kind ignore|demote|approve] [--folder F [--project P]]
 psync rules add [--kind ignore|demote] [--folder F [--project P]] <pattern>
 psync rules approve --folder F --project P <pattern>
 psync rules edit <id> <pattern>
+psync rules promote <id> --to folder|global
 psync rules rm <id>
 psync rules history [--rule <id>] [--limit N]
 psync rules undo <change>

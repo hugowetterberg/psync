@@ -35,6 +35,7 @@ func rulesCommand() *cli.Command {
 			rulesAddCommand(),
 			rulesApproveCommand(),
 			rulesEditCommand(),
+			rulesPromoteCommand(),
 			rulesRemoveCommand(),
 			rulesHistoryCommand(),
 			rulesUndoCommand(),
@@ -306,6 +307,76 @@ func rulesEditCommand() *cli.Command {
 
 			return writeErr(err)
 		},
+	}
+}
+
+func rulesPromoteCommand() *cli.Command {
+	return &cli.Command{
+		Name:      "promote",
+		Usage:     "move a rule to a broader tier",
+		ArgsUsage: "<id> --to folder|global",
+		Description: "A project rule moves to its parent folder or to global, a parent folder\n" +
+			"rule to global. The rule keeps its ID, kind and pattern, and goes to the\n" +
+			"end of its new scope, where it takes precedence over the rules already\n" +
+			"there. The move is recorded as an edit, which 'psync rules undo' undoes.",
+		Flags: []cli.Flag{
+			&cli.StringFlag{
+				Name:     "to",
+				Usage:    "the tier to move the rule to: folder or global",
+				Required: true,
+			},
+		},
+		Action: func(ctx context.Context, cmd *cli.Command) error {
+			if cmd.Args().Len() != 1 {
+				return errors.New("give a rule ID")
+			}
+
+			tier, err := parsePromoteTier(cmd.String("to"))
+			if err != nil {
+				return err
+			}
+
+			c, err := clients(cmd)
+			if err != nil {
+				return err
+			}
+
+			res, err := c.Rules.PromoteRule(ctx, &localv1.PromoteRuleRequest{
+				Id:    cmd.Args().First(),
+				Tier:  tier,
+				Actor: cliActor,
+			})
+			if err != nil {
+				return fmt.Errorf("promote rule: %w", err)
+			}
+
+			r := res.GetRule()
+
+			_, err = fmt.Fprintf(cmd.Root().Writer, "Moved rule %s to the %s tier.\n",
+				shortRuleID(r.GetId()), tierName(r.GetTier()))
+
+			return writeErr(err)
+		},
+	}
+}
+
+// The tiers 'rules promote --to' takes.
+const (
+	promoteToFolder = "folder"
+	promoteToParent = "parent"
+	promoteToGlobal = "global"
+)
+
+// parsePromoteTier reads the tier 'rules promote --to' names. "parent" is
+// accepted too, as 'rules list' calls the folder tier that.
+func parsePromoteTier(s string) (localv1.RuleTier, error) {
+	switch s {
+	case promoteToFolder, promoteToParent:
+		return localv1.RuleTier_RULE_TIER_PARENT, nil
+	case promoteToGlobal:
+		return localv1.RuleTier_RULE_TIER_GLOBAL, nil
+	default:
+		return 0, fmt.Errorf("unknown tier %q: use folder or global", s)
 	}
 }
 

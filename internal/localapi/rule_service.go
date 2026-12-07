@@ -129,6 +129,37 @@ func (s *RuleService) UpdateRule(
 	return &localv1.UpdateRuleResponse{Rule: ruleToProto(r)}, nil
 }
 
+// PromoteRule implements localv1connect.RuleServiceHandler.
+func (s *RuleService) PromoteRule(
+	ctx context.Context, req *localv1.PromoteRuleRequest,
+) (*localv1.PromoteRuleResponse, error) {
+	var to rules.Tier
+
+	switch req.GetTier() {
+	case localv1.RuleTier_RULE_TIER_GLOBAL:
+		to = rules.TierGlobal
+	case localv1.RuleTier_RULE_TIER_PARENT:
+		to = rules.TierParent
+	case localv1.RuleTier_RULE_TIER_PROJECT, localv1.RuleTier_RULE_TIER_UNSPECIFIED:
+		fallthrough
+	default:
+		return nil, connect.NewError(connect.CodeInvalidArgument,
+			errors.New("a rule can be promoted to the parent or the global tier"))
+	}
+
+	id, err := s.rules.ResolveID(ctx, req.GetId())
+	if err != nil {
+		return nil, ruleError(err)
+	}
+
+	r, err := s.rules.Promote(ctx, actor(req.GetActor()), id, to)
+	if err != nil {
+		return nil, ruleError(err)
+	}
+
+	return &localv1.PromoteRuleResponse{Rule: ruleToProto(r)}, nil
+}
+
 // DeleteRule implements localv1connect.RuleServiceHandler.
 func (s *RuleService) DeleteRule(
 	ctx context.Context, req *localv1.DeleteRuleRequest,
@@ -389,7 +420,7 @@ func ruleError(err error) error {
 	case errors.Is(err, rules.ErrNotFound):
 		code = connect.CodeNotFound
 	case errors.Is(err, rules.ErrBadPattern), errors.Is(err, rules.ErrInvalidRule),
-		errors.Is(err, rules.ErrAmbiguousID):
+		errors.Is(err, rules.ErrAmbiguousID), errors.Is(err, rules.ErrInvalidPromotion):
 		code = connect.CodeInvalidArgument
 	case errors.Is(err, rules.ErrUndoStale), errors.Is(err, rules.ErrAlreadyUndone):
 		code = connect.CodeFailedPrecondition

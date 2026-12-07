@@ -39,6 +39,8 @@ const (
 	RuleServiceAddRuleProcedure = "/psync.local.v1.RuleService/AddRule"
 	// RuleServiceUpdateRuleProcedure is the fully-qualified name of the RuleService's UpdateRule RPC.
 	RuleServiceUpdateRuleProcedure = "/psync.local.v1.RuleService/UpdateRule"
+	// RuleServicePromoteRuleProcedure is the fully-qualified name of the RuleService's PromoteRule RPC.
+	RuleServicePromoteRuleProcedure = "/psync.local.v1.RuleService/PromoteRule"
 	// RuleServiceDeleteRuleProcedure is the fully-qualified name of the RuleService's DeleteRule RPC.
 	RuleServiceDeleteRuleProcedure = "/psync.local.v1.RuleService/DeleteRule"
 	// RuleServiceListRuleHistoryProcedure is the fully-qualified name of the RuleService's
@@ -61,6 +63,12 @@ type RuleServiceClient interface {
 	AddRule(context.Context, *v1.AddRuleRequest) (*v1.AddRuleResponse, error)
 	// UpdateRule changes a rule's pattern.
 	UpdateRule(context.Context, *v1.UpdateRuleRequest) (*v1.UpdateRuleResponse, error)
+	// PromoteRule moves a rule to a broader tier, keeping its ID, kind and
+	// pattern: a project rule to its parent folder or to global, a parent
+	// folder rule to global. The rule goes to the end of the target scope,
+	// where it takes precedence over the rules already there. It is recorded
+	// as an edit, which can be undone.
+	PromoteRule(context.Context, *v1.PromoteRuleRequest) (*v1.PromoteRuleResponse, error)
 	// DeleteRule deletes a rule.
 	DeleteRule(context.Context, *v1.DeleteRuleRequest) (*v1.DeleteRuleResponse, error)
 	// ListRuleHistory lists changes to rules and approvals, newest first.
@@ -102,6 +110,12 @@ func NewRuleServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(ruleServiceMethods.ByName("UpdateRule")),
 			connect.WithClientOptions(opts...),
 		),
+		promoteRule: connect.NewClient[v1.PromoteRuleRequest, v1.PromoteRuleResponse](
+			httpClient,
+			baseURL+RuleServicePromoteRuleProcedure,
+			connect.WithSchema(ruleServiceMethods.ByName("PromoteRule")),
+			connect.WithClientOptions(opts...),
+		),
 		deleteRule: connect.NewClient[v1.DeleteRuleRequest, v1.DeleteRuleResponse](
 			httpClient,
 			baseURL+RuleServiceDeleteRuleProcedure,
@@ -134,6 +148,7 @@ type ruleServiceClient struct {
 	listRules             *connect.Client[v1.ListRulesRequest, v1.ListRulesResponse]
 	addRule               *connect.Client[v1.AddRuleRequest, v1.AddRuleResponse]
 	updateRule            *connect.Client[v1.UpdateRuleRequest, v1.UpdateRuleResponse]
+	promoteRule           *connect.Client[v1.PromoteRuleRequest, v1.PromoteRuleResponse]
 	deleteRule            *connect.Client[v1.DeleteRuleRequest, v1.DeleteRuleResponse]
 	listRuleHistory       *connect.Client[v1.ListRuleHistoryRequest, v1.ListRuleHistoryResponse]
 	undoRuleChange        *connect.Client[v1.UndoRuleChangeRequest, v1.UndoRuleChangeResponse]
@@ -161,6 +176,15 @@ func (c *ruleServiceClient) AddRule(ctx context.Context, req *v1.AddRuleRequest)
 // UpdateRule calls psync.local.v1.RuleService.UpdateRule.
 func (c *ruleServiceClient) UpdateRule(ctx context.Context, req *v1.UpdateRuleRequest) (*v1.UpdateRuleResponse, error) {
 	response, err := c.updateRule.CallUnary(ctx, connect.NewRequest(req))
+	if response != nil {
+		return response.Msg, err
+	}
+	return nil, err
+}
+
+// PromoteRule calls psync.local.v1.RuleService.PromoteRule.
+func (c *ruleServiceClient) PromoteRule(ctx context.Context, req *v1.PromoteRuleRequest) (*v1.PromoteRuleResponse, error) {
+	response, err := c.promoteRule.CallUnary(ctx, connect.NewRequest(req))
 	if response != nil {
 		return response.Msg, err
 	}
@@ -212,6 +236,12 @@ type RuleServiceHandler interface {
 	AddRule(context.Context, *v1.AddRuleRequest) (*v1.AddRuleResponse, error)
 	// UpdateRule changes a rule's pattern.
 	UpdateRule(context.Context, *v1.UpdateRuleRequest) (*v1.UpdateRuleResponse, error)
+	// PromoteRule moves a rule to a broader tier, keeping its ID, kind and
+	// pattern: a project rule to its parent folder or to global, a parent
+	// folder rule to global. The rule goes to the end of the target scope,
+	// where it takes precedence over the rules already there. It is recorded
+	// as an edit, which can be undone.
+	PromoteRule(context.Context, *v1.PromoteRuleRequest) (*v1.PromoteRuleResponse, error)
 	// DeleteRule deletes a rule.
 	DeleteRule(context.Context, *v1.DeleteRuleRequest) (*v1.DeleteRuleResponse, error)
 	// ListRuleHistory lists changes to rules and approvals, newest first.
@@ -249,6 +279,12 @@ func NewRuleServiceHandler(svc RuleServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(ruleServiceMethods.ByName("UpdateRule")),
 		connect.WithHandlerOptions(opts...),
 	)
+	ruleServicePromoteRuleHandler := connect.NewUnaryHandlerSimple(
+		RuleServicePromoteRuleProcedure,
+		svc.PromoteRule,
+		connect.WithSchema(ruleServiceMethods.ByName("PromoteRule")),
+		connect.WithHandlerOptions(opts...),
+	)
 	ruleServiceDeleteRuleHandler := connect.NewUnaryHandlerSimple(
 		RuleServiceDeleteRuleProcedure,
 		svc.DeleteRule,
@@ -281,6 +317,8 @@ func NewRuleServiceHandler(svc RuleServiceHandler, opts ...connect.HandlerOption
 			ruleServiceAddRuleHandler.ServeHTTP(w, r)
 		case RuleServiceUpdateRuleProcedure:
 			ruleServiceUpdateRuleHandler.ServeHTTP(w, r)
+		case RuleServicePromoteRuleProcedure:
+			ruleServicePromoteRuleHandler.ServeHTTP(w, r)
 		case RuleServiceDeleteRuleProcedure:
 			ruleServiceDeleteRuleHandler.ServeHTTP(w, r)
 		case RuleServiceListRuleHistoryProcedure:
@@ -308,6 +346,10 @@ func (UnimplementedRuleServiceHandler) AddRule(context.Context, *v1.AddRuleReque
 
 func (UnimplementedRuleServiceHandler) UpdateRule(context.Context, *v1.UpdateRuleRequest) (*v1.UpdateRuleResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psync.local.v1.RuleService.UpdateRule is not implemented"))
+}
+
+func (UnimplementedRuleServiceHandler) PromoteRule(context.Context, *v1.PromoteRuleRequest) (*v1.PromoteRuleResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("psync.local.v1.RuleService.PromoteRule is not implemented"))
 }
 
 func (UnimplementedRuleServiceHandler) DeleteRule(context.Context, *v1.DeleteRuleRequest) (*v1.DeleteRuleResponse, error) {

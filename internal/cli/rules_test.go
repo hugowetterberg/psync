@@ -28,6 +28,38 @@ func TestRulesCommands(t *testing.T) {
 		t.Error("approval without a project accepted")
 	}
 
+	r = run(t, a, nil, "rules", "add", "--folder", "f", "--project", "p", "build/")
+	if r.code != 0 {
+		t.Fatalf("add a project rule: %+v", r)
+	}
+
+	pid := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(r.stdout), "Added ignore rule "), ".")
+
+	r = run(t, a, nil, "rules", "promote", pid, "--to", "folder")
+	if r.code != 0 || !strings.Contains(r.stdout, "to the parent tier") {
+		t.Fatalf("promote to the folder: %+v", r)
+	}
+
+	r = run(t, a, nil, "rules", "promote", pid, "--to", "folder")
+	if r.code == 0 {
+		t.Error("promoted a folder rule to the folder tier")
+	}
+
+	r = run(t, a, nil, "rules", "promote", pid, "--to", "project")
+	if r.code == 0 {
+		t.Error("promoted a rule to the project tier")
+	}
+
+	r = run(t, a, nil, "rules", "promote", pid, "--to", "global")
+	if r.code != 0 || !strings.Contains(r.stdout, "to the global tier") {
+		t.Fatalf("promote to global: %+v", r)
+	}
+
+	r = run(t, a, nil, "rules", "list", "--kind", "ignore")
+	if r.code != 0 || !regexp.MustCompile(`(?m)^`+pid+`\s+ignore\s+global\s+-\s+-\s+build/`).MatchString(r.stdout) {
+		t.Fatalf("list after promotion: %+v", r)
+	}
+
 	r = run(t, a, nil, "rules", "list")
 	if r.code != 0 || !strings.Contains(r.stdout, "*.log") ||
 		!strings.Contains(r.stdout, "data/*.parquet") {

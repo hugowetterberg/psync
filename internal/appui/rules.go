@@ -357,7 +357,7 @@ func joinRows(rows []fyne.CanvasObject) []fyne.CanvasObject {
 }
 
 // ruleRow is one rule: its pattern, who changed it last and when, and,
-// for the scope's own rules, a menu to edit or delete it.
+// for the scope's own rules, a menu to edit, promote or delete it.
 func (r *rulesPanel) ruleRow(rule *localv1.Rule, names map[string]string, snap *snapshot, own bool) fyne.CanvasObject {
 	who := actorName(rule.GetModifiedBy(), names)
 	note := muted(who + " · " + clock(rule.GetModified().AsTime(), snap.now))
@@ -369,10 +369,11 @@ func (r *rulesPanel) ruleRow(rule *localv1.Rule, names map[string]string, snap *
 	var more *widget.Button
 
 	more = widget.NewButtonWithIcon("", themedIcon("more", theme.ColorNameForeground), func() {
-		menu := fyne.NewMenu("",
-			fyne.NewMenuItem("Edit…", func() { r.editRule(rule) }),
-			fyne.NewMenuItem("Delete", func() { r.deleteRule(rule) }),
-		)
+		items := []*fyne.MenuItem{fyne.NewMenuItem("Edit…", func() { r.editRule(rule) })}
+		items = append(items, r.promoteItems(rule)...)
+		items = append(items, fyne.NewMenuItem("Delete", func() { r.deleteRule(rule) }))
+
+		menu := fyne.NewMenu("", items...)
 		widget.ShowPopUpMenuAtRelativePosition(menu, r.u.Window.Canvas(), fyne.NewPos(0, more.Size().Height), more)
 	})
 	more.Importance = widget.LowImportance
@@ -404,6 +405,47 @@ func (r *rulesPanel) editRule(rule *localv1.Rule) {
 				return nil
 			})
 		}, r.u.Window)
+}
+
+// promoteItems are the menu items that move a rule to a broader tier: to
+// the parent folder and to global for a project rule, to global for a
+// parent folder rule. Approvals belong to their project and get none.
+func (r *rulesPanel) promoteItems(rule *localv1.Rule) []*fyne.MenuItem {
+	if rule.GetKind() == localv1.RuleKind_RULE_KIND_APPROVE {
+		return nil
+	}
+
+	toGlobal := fyne.NewMenuItem("Make global", func() {
+		r.promoteRule(rule, localv1.RuleTier_RULE_TIER_GLOBAL, "Made the rule "+rule.GetPattern()+" global")
+	})
+
+	switch rule.GetTier() {
+	case localv1.RuleTier_RULE_TIER_PROJECT:
+		toFolder := fyne.NewMenuItem("Move to parent folder", func() {
+			r.promoteRule(rule, localv1.RuleTier_RULE_TIER_PARENT,
+				"Moved the rule "+rule.GetPattern()+" to the parent folder")
+		})
+
+		return []*fyne.MenuItem{toFolder, toGlobal}
+	case localv1.RuleTier_RULE_TIER_PARENT:
+		return []*fyne.MenuItem{toGlobal}
+	case localv1.RuleTier_RULE_TIER_GLOBAL, localv1.RuleTier_RULE_TIER_UNSPECIFIED:
+	}
+
+	return nil
+}
+
+func (r *rulesPanel) promoteRule(rule *localv1.Rule, tier localv1.RuleTier, msg string) {
+	r.u.act(func(ctx context.Context, s *app.Session) error {
+		_, err := s.PromoteRule(ctx, rule.GetId(), tier)
+		if err != nil {
+			return err //nolint:wrapcheck // described by app.Describe
+		}
+
+		r.u.ruleChanged(ctx, s, rule.GetId(), msg)
+
+		return nil
+	})
 }
 
 func (r *rulesPanel) deleteRule(rule *localv1.Rule) {

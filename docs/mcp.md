@@ -54,6 +54,7 @@ and rule IDs can be shortened to any prefix only one of them has.
 | `resolve_conflict` | `keep-current`, `restore-loser` or `keep-both` |
 | `list_rules` | Ignore, demotion and approval rules, optionally the defaults |
 | `add_rule`, `edit_rule`, `delete_rule` | Change rules; recorded in the history as `mcp` |
+| `promote_rule` | Moves a rule to a broader tier (`parent` or `global`); recorded as `mcp` |
 | `rule_history` | The rule history, newest first |
 | `list_trash`, `restore_trash` | The trash, and restoring from it |
 | `list_large_files` | Files over the large-file limit that no approval covers |

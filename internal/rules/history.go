@@ -334,6 +334,13 @@ func (s *Store) Undo(ctx context.Context, actor Actor, historyID int64) (History
 			}
 		}
 
+		if !next.Deleted {
+			next.Position, err = restoredPosition(ctx, w.tx, next)
+			if err != nil {
+				return err
+			}
+		}
+
 		var old *Row
 		if ok {
 			old = &cur
@@ -357,4 +364,28 @@ func (s *Store) Undo(ctx context.Context, actor Actor, historyID int64) (History
 	})
 
 	return out, err
+}
+
+// restoredPosition is the position a rule an undo brings back to a scope
+// takes: the one it had there, unless another rule has taken it since, as
+// a rule added to a project after one was promoted out of it can. The
+// rule then goes to the end of the scope rather than tie with that one.
+func restoredPosition(ctx context.Context, tx *sql.Tx, r Row) (int64, error) {
+	var taken bool
+
+	err := tx.QueryRowContext(ctx, `
+SELECT EXISTS (SELECT 1 FROM rule
+               WHERE id != ? AND deleted = 0 AND kind = ? AND tier = ?
+               AND folder_id IS ? AND project IS ? AND position = ?)`,
+		r.ID, r.Kind, r.Scope.Tier, nullable(r.Scope.FolderID), nullable(r.Scope.Project),
+		r.Position).Scan(&taken)
+	if err != nil {
+		return 0, fmt.Errorf("check rule position: %w", err)
+	}
+
+	if !taken {
+		return r.Position, nil
+	}
+
+	return nextPosition(ctx, tx, r.Kind, r.Scope)
 }
