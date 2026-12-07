@@ -17,6 +17,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 	"github.com/hugowetterberg/psync/internal/app"
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
@@ -40,6 +41,7 @@ const (
 	PageTrash       = "Trash"
 	PageHistory     = "Rule history"
 	PageDiagnostics = "Diagnostics"
+	PageAppearance  = "Appearance"
 )
 
 // loader is something on screen that loads what it shows.
@@ -78,10 +80,11 @@ type UI struct {
 	target  app.Target
 	targets []app.TargetInfo
 
-	machine *widget.Select
+	machine *machinePicker
 	message *widget.Label
 	main    *fyne.Container
 	nav     *sidebar
+	split   *sideSplit
 
 	// current is the page on screen and key its place in the sidebar;
 	// both are used on the UI goroutine.
@@ -98,6 +101,10 @@ type UI struct {
 
 	// The toast on screen, its Undo button, and the timer that hides
 	// it; used on the UI goroutine.
+	// icons are the buttons with line icons, drawn again in the theme's
+	// colours when it changes; used on the UI goroutine.
+	icons map[*widget.Button]iconSpec
+
 	toastPop   *widget.PopUp
 	toastUndo  *widget.Button
 	toastTimer *time.Timer
@@ -109,15 +116,13 @@ func New(ctx context.Context, a fyne.App, b *app.Backend) *UI {
 	u := UI{App: a, Backend: b, ctx: ctx, do: fyne.Do, doWait: fyne.DoAndWait}
 	u.Confirm = u.dialogConfirm
 
-	a.Settings().SetTheme(Theme{})
+	a.Settings().SetTheme(Theme{Appearance: savedAppearance(a)})
 
 	u.Window = a.NewWindow("psync")
 	u.Window.Resize(fyne.NewSize(1200, 760))
 
-	u.machine = widget.NewSelect(nil, func(label string) {
-		u.selectMachine(label)
-	})
-	u.machine.PlaceHolder = "This machine"
+	u.icons = make(map[*widget.Button]iconSpec)
+	u.machine = newMachinePicker(&u, u.selectMachine)
 
 	u.message = widget.NewLabel("")
 	u.message.Wrapping = fyne.TextWrapWord
@@ -132,11 +137,16 @@ func New(ctx context.Context, a fyne.App, b *app.Backend) *UI {
 
 	u.main = container.NewStack()
 
-	body := container.NewBorder(nil, u.message, nil, nil, u.main)
-	split := container.NewHSplit(u.nav.obj, body)
-	split.Offset = 0.22
+	// The page scrolls sideways when squeezed, rather than holding the
+	// sidebar's divider in place: some pages are wider than what is left
+	// of a window of an ordinary size.
+	body := container.NewHScroll(container.NewBorder(nil, pad(0, 8, 44, 44, u.message), nil, nil, u.main))
+	u.split = newSideSplit(a, u.nav.obj, body)
 
-	u.Window.SetContent(split)
+	u.Window.SetContent(u.split.obj)
+
+	// Async: the listener may run inside a call that holds the UI.
+	a.Settings().AddListener(func(fyne.Settings) { u.Go(func() { u.do(u.retheme) }) })
 
 	u.showPage(u.home, keyHome, false)
 
@@ -193,7 +203,7 @@ func (u *UI) Show(name string) {
 		u.showPage(u.home, keyHome, true)
 	case PageConflicts:
 		u.showPage(u.conflicts, keyConflicts, true)
-	case PageDevices, PageFolders, PageGlobalRules, PageTrash, PageHistory, PageDiagnostics:
+	case PageDevices, PageFolders, PageGlobalRules, PageTrash, PageHistory, PageDiagnostics, PageAppearance:
 		u.settings.selectTab(name)
 		u.showPage(u.settings, keySettings, true)
 	}
@@ -450,12 +460,15 @@ func (u *UI) toast(msg string, undo func()) {
 				u.hideToast()
 				undo()
 			})
-			b.Importance = widget.HighImportance
+			b.Importance = widget.LowImportance
 			row.Add(b)
 			u.toastUndo = b
 		}
 
-		pop = widget.NewPopUp(row, u.Window.Canvas())
+		pop = widget.NewPopUp(pad(0, 0, 6, 2, row), u.Window.Canvas())
+		// The toast is dark in either appearance, as the design has it:
+		// the pop-up and what is in it are drawn in the dark variant.
+		_ = container.NewThemeOverride(pop, Theme{Appearance: AppearanceDark})
 
 		size, area := pop.MinSize(), u.Window.Canvas().Size()
 		pop.ShowAtPosition(fyne.NewPos((area.Width-size.Width)/2, area.Height-size.Height-24))
@@ -503,11 +516,8 @@ func (u *UI) updateMachines() {
 
 	u.machine.SetOptions(options)
 
-	if u.machine.Selected != selected {
-		// Set without the callback, which would reload.
-		u.machine.Selected = selected
-		u.machine.Refresh()
-	}
+	// Set without the callback, which would reload.
+	u.machine.Selected = selected
 }
 
 func machineLabel(t app.TargetInfo) string {
@@ -573,5 +583,33 @@ func (u *UI) dialogConfirm(ctx context.Context, c app.Confirmation) bool {
 		return ok
 	case <-ctx.Done():
 		return false
+	}
+}
+
+// iconSpec is a button's line icon and its colour.
+type iconSpec struct {
+	name  string
+	color fyne.ThemeColorName
+}
+
+// iconButton is a button with a line icon, drawn again when the theme
+// changes. Call it on the UI goroutine.
+func (u *UI) iconButton(icon, text string, tapped func()) *widget.Button {
+	b := widget.NewButton(text, tapped)
+	u.setIcon(b, icon, theme.ColorNameForeground)
+
+	return b
+}
+
+// setIcon gives a button a line icon in a theme colour.
+func (u *UI) setIcon(b *widget.Button, icon string, c fyne.ThemeColorName) {
+	u.icons[b] = iconSpec{icon, c}
+	b.SetIcon(themedIcon(icon, c))
+}
+
+// retheme draws the line icons again in the theme's colours.
+func (u *UI) retheme() {
+	for b, spec := range u.icons {
+		b.SetIcon(themedIcon(spec.name, spec.color))
 	}
 }

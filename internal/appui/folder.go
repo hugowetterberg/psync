@@ -42,7 +42,7 @@ func newFolderPage(u *UI) *folderPage {
 		rules: newRulesPanel(u, localv1.RuleTier_RULE_TIER_PARENT),
 	}
 
-	history := widget.NewButtonWithIcon("History", theme.HistoryIcon(), func() {
+	history := u.iconButton("history", "History", func() {
 		folderID := f.folderID
 		u.showHistory([]historyScope{
 			{label: "This folder", match: func(c *localv1.RuleChange) bool {
@@ -53,16 +53,16 @@ func newFolderPage(u *UI) *folderPage {
 	})
 
 	f.tabs = container.NewAppTabs(
-		container.NewTabItem(tabProjects, container.NewVScroll(f.projects)),
-		container.NewTabItem(tabRules, container.NewVScroll(f.rules.obj)),
-		container.NewTabItem(tabDetails, container.NewVScroll(f.details)),
+		container.NewTabItem(tabProjects, container.NewVScroll(pad(16, 16, 0, 0, f.projects))),
+		container.NewTabItem(tabRules, container.NewVScroll(pad(16, 16, 0, 0, f.rules.obj))),
+		container.NewTabItem(tabDetails, container.NewVScroll(pad(16, 16, 0, 0, f.details))),
 	)
 	f.tabs.OnSelected = func(*container.TabItem) { u.Go(u.Refresh) }
 
-	header := container.NewBorder(nil, nil, nil, container.NewCenter(history),
+	header := container.NewBorder(nil, nil, nil, container.NewVBox(secondary(history)),
 		container.NewVBox(f.title, f.path))
 
-	f.obj = container.NewPadded(container.NewBorder(header, nil, nil, nil, f.tabs))
+	f.obj = pad(24, 0, 36, 36, container.NewBorder(pad(0, 12, 0, 0, header), nil, nil, nil, f.tabs))
 
 	return &f
 }
@@ -121,36 +121,42 @@ func (f *folderPage) show(snap *snapshot) {
 			"mounted: nothing in it is scanned or synced.")))
 	}
 
+	var rows []fyne.CanvasObject
+
 	for _, p := range folder.GetProjects() {
 		name := p.GetName()
 
-		f.projects.Add(row(
+		rows = append(rows, row(
 			[]fyne.CanvasObject{
-				dot(projectColor(snap, folder, p)),
-				link(name, func() { f.u.ShowProject(f.folderID, name, false) }),
+				ringDot(projectDot(snap, folder, p)),
+				newTapLabel(name, fyne.TextStyle{Bold: true}, func() { f.u.ShowProject(f.folderID, name, false) }),
 			},
 			muted(projectSummary(snap, p))))
 	}
 
-	if len(folder.GetProjects()) == 0 {
-		f.projects.Add(muted("No projects yet: each directory in the folder is a project."))
+	if len(rows) == 0 {
+		rows = append(rows, muted("No projects yet: each directory in the folder is a project."))
 	}
+
+	f.projects.Add(card(nil, rows...))
 
 	f.projects.Refresh()
 
 	id := folder.GetFolderId()
 
+	copyID := widget.NewButtonWithIcon("Copy", themedIcon("copy", theme.ColorNameForeground), func() {
+		f.u.App.Clipboard().SetContent(id)
+		f.u.toast("Copied the folder ID", nil)
+	})
+
 	f.details.Objects = []fyne.CanvasObject{
-		panel(container.NewVBox(
+		card(nil,
 			row([]fyne.CanvasObject{muted("Path")}, widget.NewLabel(folder.GetPath())),
-			widget.NewSeparator(),
-			row([]fyne.CanvasObject{muted("Folder ID")}, bold(id),
-				widget.NewButtonWithIcon("Copy", theme.ContentCopyIcon(), func() {
-					f.u.App.Clipboard().SetContent(id)
-					f.u.toast("Copied the folder ID", nil)
-				})),
-			muted("Other machines join this folder with its ID, in Settings › Folders or with psync folder join."),
-		)),
+			row([]fyne.CanvasObject{muted("Folder ID")},
+				widget.NewLabelWithStyle(id, fyne.TextAlignLeading, fyne.TextStyle{Monospace: true}), secondary(copyID)),
+			wrapped("Other machines join this folder with its ID, in Settings › Folders or with "+
+				"psync folder join."),
+		),
 	}
 	f.details.Refresh()
 }

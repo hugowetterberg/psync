@@ -52,18 +52,26 @@ type rulesPanel struct {
 	pattern   *widget.Entry
 	kind      *widget.Select
 	add       *widget.Button
+	header    fyne.CanvasObject
 	own       *fyne.Container
 	inherited *fyne.Container
-	accordion *widget.Accordion
 
 	// rules are the scope's own rules on screen.
 	rules []*localv1.Rule
+	// open holds the inherited scopes unfolded, by title, and last what
+	// was shown last, to show again when one is folded or unfolded.
+	open map[string]bool
+	last struct {
+		all   []*localv1.Rule
+		names map[string]string
+		snap  *snapshot
+	}
 }
 
 func newRulesPanel(u *UI, tier localv1.RuleTier) *rulesPanel {
 	r := rulesPanel{
 		u: u, tier: tier, title: subheading("Rules"), pattern: widget.NewEntry(),
-		own: container.NewVBox(), inherited: container.NewVBox(), accordion: widget.NewAccordion(),
+		own: container.NewVBox(), inherited: container.NewVBox(), open: map[string]bool{},
 	}
 	r.pattern.SetPlaceHolder("Pattern, like /build or *.log")
 	r.pattern.OnSubmitted = func(string) { r.addRule() }
@@ -79,12 +87,10 @@ func newRulesPanel(u *UI, tier localv1.RuleTier) *rulesPanel {
 	r.add = widget.NewButton("Add", r.addRule)
 	r.add.Importance = widget.HighImportance
 
-	form := container.NewBorder(nil, nil, nil, container.NewHBox(r.kind, r.add), r.pattern)
+	entry := container.NewGridWrap(fyne.NewSize(240, r.pattern.MinSize().Height), r.pattern)
+	r.header = container.NewBorder(nil, nil, nil, container.NewHBox(entry, r.kind, r.add), r.title)
 
-	r.obj = container.NewVBox(
-		panel(container.NewVBox(r.title, form, r.own)),
-		r.inherited,
-	)
+	r.obj = container.NewVBox(r.own, r.inherited)
 
 	return &r
 }
@@ -184,30 +190,33 @@ func (r *rulesPanel) set(all []*localv1.Rule, snap *snapshot) {
 
 	names := snap.names()
 
-	r.own.Objects = nil
+	var rows []fyne.CanvasObject
 
 	for _, g := range kindGroups {
-		var rows []fyne.CanvasObject
+		first := true
 
 		for _, rule := range r.rules {
-			if rule.GetKind() == g.kind {
-				rows = append(rows, r.ruleRow(rule, names, snap, true))
+			if rule.GetKind() != g.kind {
+				continue
 			}
-		}
 
-		if len(rows) == 0 {
-			continue
-		}
+			if first {
+				rows = append(rows, newGroupLabel(g.title))
+				first = false
+			}
 
-		r.own.Add(sectionLabel(g.title))
-		r.own.Objects = append(r.own.Objects, rows...)
+			rows = append(rows, r.ruleRow(rule, names, snap, true))
+		}
 	}
 
 	if len(r.rules) == 0 {
-		r.own.Add(muted("No rules here yet."))
+		rows = append(rows, muted("No rules here yet."))
 	}
 
+	r.own.Objects = []fyne.CanvasObject{card(r.header, rows...)}
 	r.own.Refresh()
+
+	r.last.all, r.last.names, r.last.snap = all, names, snap
 	r.setInherited(all, names, snap)
 }
 
@@ -244,45 +253,90 @@ func (r *rulesPanel) setInherited(all []*localv1.Rule, names map[string]string, 
 		})
 	}
 
-	open := map[string]bool{}
-	for _, it := range r.accordion.Items {
-		open[it.Title] = it.Open
-	}
-
-	var items []*widget.AccordionItem
+	var rows []fyne.CanvasObject
 
 	for _, w := range scopes {
-		var rows []fyne.CanvasObject
+		var (
+			lines    []fyne.CanvasObject
+			patterns []string
+		)
 
 		for _, rule := range all {
 			if inScope(rule, w.tier, r.folderID, r.project) {
-				rows = append(rows, r.ruleRow(rule, names, snap, false))
+				lines = append(lines, r.ruleRow(rule, names, snap, false))
+				patterns = append(patterns, rule.GetPattern())
 			}
 		}
 
-		if len(rows) == 0 {
+		if len(lines) == 0 {
 			continue
 		}
 
-		rows = append(rows, link(w.edit, w.goTo))
-
-		title := w.title(len(rows) - 1)
-		item := widget.NewAccordionItem(title, container.NewVBox(rows...))
-		item.Open = open[title]
-		items = append(items, item)
+		rows = append(rows, r.foldRow(w.title(len(lines)), patterns, hyperlink(w.edit, w.goTo), lines))
 	}
 
-	// A new accordion each time: Fyne's does not take its items being
-	// replaced.
-	r.accordion = widget.NewAccordion(items...)
-	r.accordion.MultiOpen = true
-
 	r.inherited.Objects = nil
-	if len(items) > 0 {
-		r.inherited.Objects = []fyne.CanvasObject{panel(r.accordion)}
+	if len(rows) > 0 {
+		r.inherited.Objects = []fyne.CanvasObject{gap(16), framed(container.New(tightVBox{}, joinRows(rows)...))}
 	}
 
 	r.inherited.Refresh()
+}
+
+// foldRow is an inherited scope: a chevron, its title, the first few
+// patterns and a link to where they are edited; unfolded, its rules
+// below.
+func (r *rulesPanel) foldRow(title string, patterns []string, edit fyne.CanvasObject, lines []fyne.CanvasObject) fyne.CanvasObject {
+	open := r.open[title]
+
+	toggle := func() {
+		r.open[title] = !r.open[title]
+		r.setInherited(r.last.all, r.last.names, r.last.snap)
+		r.u.main.Refresh()
+	}
+
+	chevron := "chevron-right"
+	if open {
+		chevron = "chevron-down"
+	}
+
+	preview := patterns[:min(len(patterns), 4)]
+	more := ""
+	if len(patterns) > len(preview) {
+		more = fmt.Sprintf("  +%d", len(patterns)-len(preview))
+	}
+
+	head := container.NewBorder(nil, nil,
+		container.NewHBox(newIconView(chevron, theme.ColorNamePlaceHolder, 14),
+			newTapLabel(title, fyne.TextStyle{Bold: true}, toggle)),
+		edit,
+		mutedMono(strings.Join(preview, "  ")+more))
+
+	out := []fyne.CanvasObject{pad(4, 4, 8, 8, head)}
+	if open {
+		for _, l := range lines {
+			out = append(out, pad(0, 0, 38, 8, l))
+		}
+
+		out = append(out, gap(6))
+	}
+
+	return container.New(tightVBox{}, out...)
+}
+
+// joinRows puts a hairline between rows.
+func joinRows(rows []fyne.CanvasObject) []fyne.CanvasObject {
+	out := make([]fyne.CanvasObject, 0, 2*len(rows))
+
+	for i, r := range rows {
+		if i > 0 {
+			out = append(out, divider())
+		}
+
+		out = append(out, r)
+	}
+
+	return out
 }
 
 // ruleRow is one rule: its pattern, who changed it last and when, and,
@@ -297,7 +351,7 @@ func (r *rulesPanel) ruleRow(rule *localv1.Rule, names map[string]string, snap *
 
 	var more *widget.Button
 
-	more = widget.NewButtonWithIcon("", theme.MoreHorizontalIcon(), func() {
+	more = widget.NewButtonWithIcon("", themedIcon("more", theme.ColorNameForeground), func() {
 		menu := fyne.NewMenu("",
 			fyne.NewMenuItem("Edit…", func() { r.editRule(rule) }),
 			fyne.NewMenuItem("Delete", func() { r.deleteRule(rule) }),

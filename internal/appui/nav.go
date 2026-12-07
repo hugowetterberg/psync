@@ -9,6 +9,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
@@ -52,9 +53,7 @@ type sidebar struct {
 	u   *UI
 	obj fyne.CanvasObject
 
-	home, conflicts, settings *widget.Button
-	homeBadge                 *widget.Label
-	conflictsRow              fyne.CanvasObject
+	home, conflicts, settings *navItem
 	tree                      *widget.Tree
 
 	snap *snapshot
@@ -66,18 +65,13 @@ type sidebar struct {
 func newSidebar(u *UI) *sidebar {
 	n := sidebar{u: u, snap: &snapshot{}}
 
-	n.home = navButton("Home", theme.HomeIcon(), func() { u.Show(PageHome) })
-	n.conflicts = navButton("Conflicts", theme.WarningIcon(), func() { u.Show(PageConflicts) })
-	n.settings = navButton("Settings", theme.SettingsIcon(), func() { u.Show(PageDevices) })
-
-	n.homeBadge = widget.NewLabel("")
-	n.homeBadge.Importance = widget.WarningImportance
-	n.homeBadge.TextStyle.Bold = true
-
-	n.conflictsRow = n.conflicts
-	n.conflictsRow.Hide()
+	n.home = newNavItem("home", "Home", func() { u.Show(PageHome) })
+	n.conflicts = newNavItem("alert", "Conflicts", func() { u.Show(PageConflicts) })
+	n.settings = newNavItem("settings", "Settings", func() { u.Show(PageDevices) })
+	n.conflicts.Hide()
 
 	n.tree = widget.NewTree(n.children, n.isBranch, n.createNode, n.updateNode)
+	n.tree.HideSeparators = true
 	n.tree.OnSelected = func(key string) {
 		if n.quiet {
 			return
@@ -98,35 +92,81 @@ func newSidebar(u *UI) *sidebar {
 	title := widget.NewLabelWithStyle("psync", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	title.SizeName = theme.SizeNameSubHeadingText
 
-	addFolder := widget.NewButtonWithIcon("", theme.ContentAddIcon(), func() { u.Show(PageFolders) })
+	addFolder := u.iconButton("plus", "", func() { u.Show(PageFolders) })
 	addFolder.Importance = widget.LowImportance
 
 	folders := container.NewBorder(nil, nil, nil, addFolder, sectionLabel("Folders"))
 
 	top := container.NewVBox(
-		title,
-		u.machine,
-		container.NewBorder(nil, nil, nil, n.homeBadge, n.home),
-		n.conflictsRow,
-		folders,
+		container.NewBorder(nil, nil, nil, u.machine.button, title),
+		pad(4, 0, 0, 0, n.home),
+		n.conflicts,
+		pad(12, 0, 0, 0, folders),
 	)
 
-	bottom := container.NewVBox(widget.NewSeparator(), n.settings)
+	line := newSurface(colorNameBorder, "", 0)
+	bottom := container.NewVBox(container.New(&hairline{}, line), pad(6, 0, 0, 0, n.settings))
 
-	bg := canvas.NewRectangle(theme.Color(theme.ColorNameHeaderBackground))
-	n.obj = container.NewStack(bg, container.NewPadded(container.NewBorder(top, bottom, nil, nil, n.tree)))
+	bg := newSurface(colorNameSidebar, "", 0)
+	body := container.NewBorder(top, bottom, nil, nil,
+		container.NewThemeOverride(n.tree, sidebarTheme{}))
+
+	n.obj = container.NewStack(bg, pad(10, 10, 8, 8, body))
 
 	return &n
 }
 
-// navButton is a sidebar entry: a quiet button that is emphasised while
-// its page is on screen.
-func navButton(text string, icon fyne.Resource, tapped func()) *widget.Button {
-	b := widget.NewButtonWithIcon(text, icon, tapped)
-	b.Alignment = widget.ButtonAlignLeading
-	b.Importance = widget.LowImportance
+// sidebarTheme draws the tree's selected row as the design draws the
+// sidebar entry on screen: raised, rather than tinted with the accent.
+type sidebarTheme struct{}
 
-	return b
+func (sidebarTheme) current() fyne.Theme {
+	return fyne.CurrentApp().Settings().Theme()
+}
+
+// Color implements fyne.Theme.
+func (t sidebarTheme) Color(n fyne.ThemeColorName, v fyne.ThemeVariant) color.Color {
+	if n == theme.ColorNameSelection {
+		n = colorNameNavSelected
+	}
+
+	return t.current().Color(n, v)
+}
+
+// Font implements fyne.Theme.
+func (t sidebarTheme) Font(s fyne.TextStyle) fyne.Resource {
+	return t.current().Font(s)
+}
+
+// Icon implements fyne.Theme.
+func (t sidebarTheme) Icon(n fyne.ThemeIconName) fyne.Resource {
+	return t.current().Icon(n)
+}
+
+// Size implements fyne.Theme.
+func (t sidebarTheme) Size(n fyne.ThemeSizeName) float32 {
+	return t.current().Size(n)
+}
+
+// hairline lays out its one object as a full-width line one pixel high.
+type hairline struct{}
+
+// Layout implements fyne.Layout.
+func (hairline) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	for _, o := range objs {
+		o.Move(fyne.NewPos(0, 0))
+		o.Resize(fyne.NewSize(size.Width, 1))
+	}
+}
+
+// MinSize implements fyne.Layout.
+func (hairline) MinSize([]fyne.CanvasObject) fyne.Size {
+	return fyne.NewSize(0, 1)
+}
+
+// pad surrounds an object with room, in pixels: top, bottom, left, right.
+func pad(top, bottom, left, right float32, o fyne.CanvasObject) fyne.CanvasObject {
+	return container.New(layout.NewCustomPaddedLayout(top, bottom, left, right), o)
 }
 
 func sectionLabel(text string) *widget.Label {
@@ -142,18 +182,19 @@ func (n *sidebar) set(snap *snapshot) {
 	n.snap = snap
 
 	if c := snap.summary.GetConflicts(); c > 0 || n.u.key == keyConflicts {
-		n.conflicts.SetText(fmt.Sprintf("Conflicts (%d)", c))
-		n.conflictsRow.Show()
+		n.conflicts.setBadge(fmt.Sprint(c))
+		n.conflicts.Show()
 	} else {
-		n.conflictsRow.Hide()
+		n.conflicts.Hide()
 	}
 
+	badge := ""
 	if waiting := attentionCount(snap); waiting > 0 {
-		n.homeBadge.SetText(fmt.Sprint(waiting))
-		n.homeBadge.Show()
-	} else {
-		n.homeBadge.Hide()
+		badge = fmt.Sprint(waiting)
 	}
+
+	n.home.setBadge(badge)
+	n.u.machine.setName(snap)
 
 	n.tree.Refresh()
 	n.highlight(n.u.key)
@@ -169,17 +210,9 @@ func attentionCount(snap *snapshot) int {
 
 // highlight marks the place on screen.
 func (n *sidebar) highlight(key string) {
-	for b, k := range map[*widget.Button]string{n.home: keyHome, n.conflicts: keyConflicts, n.settings: keySettings} {
-		want := widget.LowImportance
-		if k == key {
-			want = widget.MediumImportance
-		}
-
-		if b.Importance != want {
-			b.Importance = want
-			b.Refresh()
-		}
-	}
+	n.home.setSelected(key == keyHome)
+	n.conflicts.setSelected(key == keyConflicts)
+	n.settings.setSelected(key == keySettings)
 
 	n.quiet = true
 	defer func() { n.quiet = false }()
@@ -231,9 +264,10 @@ func (n *sidebar) createNode(bool) fyne.CanvasObject {
 	name.Truncation = fyne.TextTruncateEllipsis
 	note := widget.NewLabel("")
 	note.Importance = widget.LowImportance
+	note.SizeName = theme.SizeNameCaptionText
 
 	return container.NewBorder(nil, nil,
-		container.NewCenter(container.NewGridWrap(fyne.NewSize(9, 9), circle)), note, name)
+		container.NewCenter(container.NewGridWrap(fyne.NewSize(dotSize, dotSize), circle)), note, name)
 }
 
 func (n *sidebar) updateNode(key string, branch bool, o fyne.CanvasObject) {
@@ -247,7 +281,7 @@ func (n *sidebar) updateNode(key string, branch bool, o fyne.CanvasObject) {
 	f := n.snap.folder(folderID)
 
 	if branch {
-		name.TextStyle.Bold = true
+		name.TextStyle.Bold = key == n.u.key
 		name.SetText(folderName(f.GetPath()))
 		dotBox.Hide()
 
@@ -273,12 +307,13 @@ func (n *sidebar) updateNode(key string, branch bool, o fyne.CanvasObject) {
 		return
 	}
 
-	name.TextStyle.Bold = false
+	name.TextStyle.Bold = key == n.u.key
 	name.SetText(project)
 	dotBox.Show()
 
 	p := n.snap.project(folderID, project)
-	circle.FillColor = projectColor(n.snap, f, p)
+	circle.FillColor, circle.StrokeColor = projectDot(n.snap, f, p)
+	circle.StrokeWidth = dotRing
 	circle.Refresh()
 
 	switch large := len(n.snap.largeIn(folderID, project)); {
@@ -300,31 +335,40 @@ func folderName(path string) string {
 	return filepath.Base(path)
 }
 
-// projectColor is a project's status dot: red with conflicts, amber with
-// large files waiting, blue while a peer catches up, grey when not
-// synced, green otherwise.
-func projectColor(snap *snapshot, f *localv1.FolderStatus, p *localv1.ProjectStatus) color.Color {
+// projectDot is a project's status dot. Its ring says whether the
+// project needs a person: red with conflicts, orange with large files
+// waiting; otherwise blue while a peer catches up, grey when it is not
+// synced, green when all is well. It is filled with the same colour while
+// the project is active, and grey while it rests.
+func projectDot(snap *snapshot, f *localv1.FolderStatus, p *localv1.ProjectStatus) (fill, ring color.Color) {
+	ring = colorGood
+
 	switch {
 	case p.GetOpenConflicts() > 0:
-		return colorBad
+		ring = colorBad
 	case len(snap.largeIn(f.GetFolderId(), p.GetName())) > 0:
-		return colorWarn
+		ring = colorWarn
 	case !f.GetPrepared(), p.GetState() == localv1.ProjectState_PROJECT_STATE_OPTED_OUT:
-		return colorIdle
-	}
-
-	for _, pp := range p.GetPeers() {
-		switch pp.GetState() {
-		case localv1.ProjectPeerState_PROJECT_PEER_STATE_SYNCING, localv1.ProjectPeerState_PROJECT_PEER_STATE_FIRST_SCAN:
-			return colorAccent
-		case localv1.ProjectPeerState_PROJECT_PEER_STATE_UNSPECIFIED,
-			localv1.ProjectPeerState_PROJECT_PEER_STATE_OFFLINE,
-			localv1.ProjectPeerState_PROJECT_PEER_STATE_NOT_SHARING,
-			localv1.ProjectPeerState_PROJECT_PEER_STATE_IN_SYNC:
+		ring = colorIdle
+	default:
+		for _, pp := range p.GetPeers() {
+			switch pp.GetState() {
+			case localv1.ProjectPeerState_PROJECT_PEER_STATE_SYNCING,
+				localv1.ProjectPeerState_PROJECT_PEER_STATE_FIRST_SCAN:
+				ring = colorAccent
+			case localv1.ProjectPeerState_PROJECT_PEER_STATE_UNSPECIFIED,
+				localv1.ProjectPeerState_PROJECT_PEER_STATE_OFFLINE,
+				localv1.ProjectPeerState_PROJECT_PEER_STATE_NOT_SHARING,
+				localv1.ProjectPeerState_PROJECT_PEER_STATE_IN_SYNC:
+			}
 		}
 	}
 
-	return colorGood
+	if p.GetState() == localv1.ProjectState_PROJECT_STATE_ACTIVE {
+		return ring, ring
+	}
+
+	return restFill(), ring
 }
 
 func plural(n int, one, many string) string {
@@ -333,4 +377,67 @@ func plural(n int, one, many string) string {
 	}
 
 	return fmt.Sprintf("%d %s", n, many)
+}
+
+// machinePicker switches the window between this machine and the peers
+// that granted it admin. It shows as the machine's name with a chevron
+// beside the app's name, and opens a menu of the machines.
+type machinePicker struct {
+	u      *UI
+	button *widget.Button
+
+	// Options are the machines' labels and Selected the one shown.
+	Options  []string
+	Selected string
+
+	onChanged func(string)
+}
+
+func newMachinePicker(u *UI, changed func(string)) *machinePicker {
+	m := machinePicker{u: u, onChanged: changed}
+
+	m.button = widget.NewButtonWithIcon("This machine", nil, m.open)
+	m.button.Importance = widget.LowImportance
+	m.button.IconPlacement = widget.ButtonIconTrailingText
+	u.setIcon(m.button, "chevron-down", theme.ColorNamePlaceHolder)
+
+	return &m
+}
+
+func (m *machinePicker) open() {
+	items := make([]*fyne.MenuItem, 0, len(m.Options))
+
+	for _, o := range m.Options {
+		it := fyne.NewMenuItem(o, func() { m.SetSelected(o) })
+		it.Checked = o == m.Selected
+		items = append(items, it)
+	}
+
+	widget.ShowPopUpMenuAtRelativePosition(fyne.NewMenu("", items...), m.u.Window.Canvas(),
+		fyne.NewPos(0, m.button.Size().Height), m.button)
+}
+
+// SetOptions replaces the machines offered.
+func (m *machinePicker) SetOptions(options []string) {
+	m.Options = options
+}
+
+// SetSelected switches to a machine by its label.
+func (m *machinePicker) SetSelected(label string) {
+	m.Selected = label
+	if m.onChanged != nil {
+		m.onChanged(label)
+	}
+}
+
+// setName shows the name of the machine the snapshot is of.
+func (m *machinePicker) setName(snap *snapshot) {
+	name := snap.report.GetName()
+	if name == "" {
+		name = "This machine"
+	}
+
+	if m.button.Text != name {
+		m.button.SetText(name)
+	}
 }

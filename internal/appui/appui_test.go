@@ -14,6 +14,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 	"github.com/hugowetterberg/psync/internal/app"
 	"github.com/hugowetterberg/psync/internal/daemontest"
@@ -77,6 +78,10 @@ func newUI(t *testing.T, socket string) (*UI, func(func())) {
 	}
 
 	u.do, u.doWait = onUI, onUI
+
+	// Fyne keeps some drawing state globally: a refresh this window
+	// started must be over before the next test draws.
+	t.Cleanup(u.Wait)
 
 	return u, onUI
 }
@@ -835,4 +840,58 @@ func selectable(t *testing.T, u *UI, onUI func(func()), prefix string) string {
 	})
 
 	return label
+}
+
+// TestAppearance: the appearance is chosen in Settings, kept in the
+// preferences, and redraws the app in it.
+func TestAppearance(t *testing.T) {
+	u, onUI := newUI(t, t.TempDir()+"/none.sock")
+	look := u.settings.look
+
+	show(u, onUI, PageAppearance)
+
+	if s := read(onUI, func() string { return look.choice.Selected }); s != "Automatic" {
+		t.Fatalf("appearance at first = %q", s)
+	}
+
+	onUI(func() { look.choice.SetSelected("Dark") })
+
+	if ap := savedAppearance(u.App); ap != AppearanceDark {
+		t.Errorf("saved appearance = %q", ap)
+	}
+
+	th, ok := u.App.Settings().Theme().(Theme)
+	if !ok || th.Appearance != AppearanceDark {
+		t.Fatalf("theme = %#v", u.App.Settings().Theme())
+	}
+
+	dark := th.Color(theme.ColorNameBackground, theme.VariantLight)
+	light := Theme{Appearance: AppearanceLight}.Color(theme.ColorNameBackground, theme.VariantDark)
+
+	if dark == light {
+		t.Error("dark and light draw the same background")
+	}
+}
+
+// TestSidebarResizes: no page is so wide that the sidebar's divider
+// cannot move in a window of an ordinary size.
+func TestSidebarResizes(t *testing.T) {
+	u, onUI := newUI(t, t.TempDir()+"/none.sock")
+
+	onUI(func() {
+		u.Window.Resize(fyne.NewSize(1000, 700))
+		u.Window.Show()
+	})
+
+	for _, page := range []string{PageHome, PageDevices, PageFolders, PageHistory, PageAppearance} {
+		show(u, onUI, page)
+
+		room := read(onUI, func() float32 {
+			return 1000 - sidebarMin - u.split.trailing.MinSize().Width
+		})
+
+		if room < 400 {
+			t.Errorf("%s: the divider has %v to move in", page, room)
+		}
+	}
 }

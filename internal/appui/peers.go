@@ -32,6 +32,7 @@ type peersView struct {
 	grant      *widget.Button
 	revoke     *widget.Button
 	right      *fyne.Container
+	card       *container.Scroll
 
 	addresses   *widget.Entry
 	probeResult *widget.Label
@@ -51,6 +52,34 @@ func newPeersView(u *UI) *peersView {
 	v.list = newPicker(func(p *localv1.Peer) string {
 		return nameOr(p.GetName(), shortID(p.GetId())) + " — " + v.peerState(p)
 	}, (*localv1.Peer).GetId, func(p *localv1.Peer, ok bool) { v.show(p, ok) })
+
+	v.list.List.HideSeparators = true
+	v.list.template(func() fyne.CanvasObject {
+		name := bold("")
+		state := muted("")
+		state.SizeName = theme.SizeNameCaptionText
+
+		return pad(4, 4, 4, 8, container.NewBorder(nil, nil,
+			newIconView("monitor", theme.ColorNamePlaceHolder, 20), newDotView(),
+			container.New(tightVBox{}, name, pad(-10, 0, 0, 0, state))))
+	}, func(p *localv1.Peer, o fyne.CanvasObject) {
+		row := o.(*fyne.Container).Objects[0].(*fyne.Container)
+		text := row.Objects[0].(*fyne.Container)
+		dotv := row.Objects[2].(*dotView)
+
+		text.Objects[0].(*widget.Label).SetText(nameOr(p.GetName(), shortID(p.GetId())))
+		text.Objects[1].(*fyne.Container).Objects[0].(*widget.Label).SetText(v.peerState(p))
+
+		c := colorIdle
+		switch {
+		case p.GetState() == localv1.PeerState_PEER_STATE_PENDING, p.GetNeedsUpgrade():
+			c = colorWarn
+		case v.snap.connected[p.GetId()]:
+			c = colorGood
+		}
+
+		dotv.set(c, c)
+	})
 
 	v.grantAdmin = widget.NewCheck("Also let it administer this machine", nil)
 
@@ -145,7 +174,7 @@ func newPeersView(u *UI) *peersView {
 		container.NewHBox(v.approve),
 	)
 
-	add := widget.NewButtonWithIcon("Add device", theme.ContentAddIcon(), func() {
+	add := u.iconButton("plus", "Add device", func() {
 		d := dialog.NewCustom("Add a device", "Close", addForm, u.Window)
 		d.Resize(fyne.NewSize(560, 320))
 		d.Show()
@@ -158,19 +187,18 @@ func newPeersView(u *UI) *peersView {
 		v.name,
 		v.detail,
 		v.grantAdmin,
-		container.NewHBox(v.accept, v.manage),
+		container.NewHBox(v.accept, secondary(v.manage)),
 		advanced,
-		widget.NewSeparator(),
-		container.NewHBox(v.forget),
+		divider(),
+		container.NewHBox(secondary(v.forget)),
 	)
 
-	left := container.NewBorder(nil, container.NewHBox(add), nil, nil, v.list.List)
+	left := container.NewBorder(nil, pad(8, 0, 0, 0, container.NewHBox(secondary(add))), nil, nil, v.list.List)
 	placeholder := container.NewCenter(muted("Select a device to see how it is doing."))
-	split := container.NewHSplit(left, container.NewStack(placeholder,
-		container.NewVScroll(container.NewPadded(v.right))))
-	split.Offset = 0.38
+	v.card = container.NewVScroll(framed(pad(8, 8, 12, 12, v.right)))
+	detail := container.NewStack(placeholder, v.card)
 
-	v.obj = split
+	v.obj = container.New(&leftColumn{width: 320, gap: 28}, left, detail)
 	v.show(nil, false)
 
 	return &v
@@ -224,12 +252,12 @@ func (v *peersView) show(p *localv1.Peer, ok bool) {
 	remote := v.u.Target().Remote()
 
 	if !ok {
-		v.right.Hide()
+		v.card.Hide()
 
 		return
 	}
 
-	v.right.Show()
+	v.card.Show()
 	v.name.SetText(nameOr(p.GetName(), "unnamed"))
 
 	text := strings.ToUpper(v.peerState(p)[:1]) + v.peerState(p)[1:] + "."

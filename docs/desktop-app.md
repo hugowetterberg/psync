@@ -59,9 +59,11 @@ stream is polled at that interval instead.
 
 The window is a sidebar and a page. The sidebar holds Home, Conflicts
 while there are any, every parent folder with its projects, and
-Settings; a dot beside each project says how it is doing: green in
-sync, blue while a peer catches up, amber with large files waiting, red
-with conflicts, grey when not synced. The machine selector at its top
+Settings. A dot beside each project says how it is doing. Its ring says
+whether it needs you: red with conflicts, orange with large files
+waiting; otherwise blue while a peer catches up, grey when not synced,
+green when all is well. The dot is filled with the ring's colour while
+the project is active, and grey while it rests. The machine selector at its top
 switches between this machine and its paired peers. A peer that has not
 granted this machine admin answers with an error saying so. Every page
 works the same on a peer, except that admin is granted and revoked only
@@ -94,8 +96,9 @@ on the machine itself.
   a new parent folder, as `psync folder add` does, or joins one other
   machines have, as `psync folder join` does; Look up offers the folders
   that this machine and the peers that granted it admin have and the
-  selected machine lacks. Global rules, Trash, Rule history and
-  Diagnostics (the daemon, polled directories, stale locks) complete it.
+  selected machine lacks. Global rules, Trash, Rule history, Appearance
+  and Diagnostics (the daemon, polled directories, stale locks) complete
+  it.
 
 Rules are edited where they apply: global ones in Settings, a folder's
 on the folder, a project's on the project, where the rules inherited
@@ -109,7 +112,13 @@ ask for a click in a dialog, the app's counterpart of the CLI's TTY
 prompt.
 
 The look is the app's own Fyne theme (`appui.Theme`): the default fonts
-and icons, a blue accent, softer corners and more room. The window loads
+and icons, a blue accent, softer corners and more room. Settings ›
+Appearance makes it light or dark, or follows the desktop (Automatic, at
+first); the choice is kept in the app's preferences. The sidebar's
+divider can be dragged, and its width is kept in the preferences too; a
+page squeezed narrower than it needs scrolls sideways. On Wayland the
+window's app id, which window rules match as its class, is the app ID,
+`se.wetterberg.psync`. The window loads
 only when it is shown or something changed: on a page change, after an
 action, and when the tray sees the state change.
 

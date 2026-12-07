@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -97,17 +98,27 @@ func (h *historyPanel) show() {
 	match := h.scope().match
 	names := h.snap.names()
 
-	h.list.Objects = nil
 	h.lines, h.undo = nil, nil
+
+	var (
+		rows []fyne.CanvasObject
+		day  string
+	)
 
 	for _, c := range h.changes {
 		if !match(c) {
 			continue
 		}
 
+		at := c.GetAt().AsTime()
+		if d := dayName(at, h.snap.now); d != day {
+			day = d
+			rows = append(rows, newGroupLabel(d))
+		}
+
 		who := actorName(c.GetActor(), names)
 		what := describeChange(c, h.snap)
-		line := fmt.Sprintf("%s · %s: %s", clock(c.GetAt().AsTime(), h.snap.now), who, what)
+		line := fmt.Sprintf("%s · %s: %s", clock(at, h.snap.now), who, what)
 
 		id := c.GetId()
 
@@ -125,21 +136,51 @@ func (h *historyPanel) show() {
 		})
 		enable(undo, app.Undoable(c))
 
-		text := wrapped(line)
+		when := muted(capitalise(who) + " · " + at.Local().Format("15:04"))
+		text := wrapped(what)
+
 		if c.GetUndoneBy() != 0 {
 			text.Importance = widget.LowImportance
 		}
 
-		h.list.Add(container.NewBorder(nil, nil, nil, undo, text))
+		rows = append(rows, container.NewBorder(nil, nil,
+			container.NewGridWrap(fyne.NewSize(130, when.MinSize().Height), when), secondary(undo), text))
 		h.lines = append(h.lines, line)
 		h.undo = append(h.undo, undo)
 	}
 
 	if len(h.lines) == 0 {
-		h.list.Add(muted("No changes yet."))
+		rows = append(rows, muted("No changes yet."))
 	}
 
+	h.list.Objects = []fyne.CanvasObject{card(nil, rows...)}
 	h.list.Refresh()
+}
+
+// dayName names a day for people: today, yesterday, or its date.
+func dayName(t, now time.Time) string {
+	t, now = t.Local(), now.Local()
+
+	switch t.Format("2006-01-02") {
+	case now.Format("2006-01-02"):
+		return "Today"
+	case now.AddDate(0, 0, -1).Format("2006-01-02"):
+		return "Yesterday"
+	}
+
+	if t.Year() == now.Year() {
+		return t.Format("2 January")
+	}
+
+	return t.Format("2 January 2006")
+}
+
+func capitalise(s string) string {
+	if s == "" {
+		return s
+	}
+
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // Lines lists the changes on screen, for tests.

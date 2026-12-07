@@ -23,7 +23,8 @@ type homePage struct {
 	u   *UI
 	obj fyne.CanvasObject
 
-	icon     *widget.Icon
+	icon     *iconView
+	iconBg   *surface
 	title    *widget.Label
 	subtitle *widget.Label
 
@@ -34,20 +35,22 @@ type homePage struct {
 
 func newHomePage(u *UI) *homePage {
 	h := homePage{
-		u: u, icon: widget.NewIcon(theme.ConfirmIcon()), title: heading(""), subtitle: muted(""),
-		attention: container.NewVBox(), active: container.NewVBox(), devices: container.NewVBox(),
+		u: u, icon: newIconView("check", theme.ColorNameSuccess, 24), title: heading(""), subtitle: muted(""),
+		iconBg:    newSurface(colorNameGoodTint, "", 24),
+		attention: container.NewVBox(), active: container.NewStack(), devices: container.NewStack(),
 	}
 
 	h.subtitle.Wrapping = fyne.TextWrapWord
 
-	header := container.NewBorder(nil, nil,
-		container.NewGridWrap(fyne.NewSize(40, 40), h.icon), nil,
-		container.NewVBox(h.title, h.subtitle))
+	badge := container.NewGridWrap(fyne.NewSquareSize(48), container.NewStack(h.iconBg, h.icon))
+	header := container.NewBorder(nil, nil, container.NewCenter(badge), nil,
+		container.NewVBox(spacer(), h.title, h.subtitle, spacer()))
 
-	h.obj = container.NewVScroll(container.NewPadded(container.NewVBox(
+	h.obj = container.NewVScroll(pad(28, 28, 36, 36, container.NewVBox(
 		header,
+		gap(12),
 		h.attention,
-		container.NewGridWithColumns(2, h.active, h.devices),
+		container.New(&columns{gap: 24}, h.active, h.devices),
 	)))
 
 	return &h
@@ -68,14 +71,16 @@ func (h *homePage) Title() string {
 
 // set shows a snapshot, which has all Home needs.
 func (h *homePage) set(snap *snapshot) {
-	title, icon := homeTitle(snap.summary)
+	title, icon, c, tint := homeTitle(snap.summary)
 	h.title.SetText(title)
-	h.icon.SetResource(icon)
+	h.icon.set(icon, c)
+	h.iconBg.fill = tint
+	h.iconBg.Refresh()
 	h.subtitle.SetText(homeSubtitle(snap))
 
 	h.attention.Objects = nil
 	if rows := h.attentionRows(snap); len(rows) > 0 {
-		h.attention.Objects = []fyne.CanvasObject{section("Needs your attention", "", rows...)}
+		h.attention.Objects = []fyne.CanvasObject{section("Needs your attention", "", rows...), gap(12)}
 	}
 
 	h.attention.Refresh()
@@ -87,18 +92,20 @@ func (h *homePage) set(snap *snapshot) {
 	h.devices.Refresh()
 }
 
-func homeTitle(s *localv1.GetSyncSummaryResponse) (string, fyne.Resource) {
+func homeTitle(s *localv1.GetSyncSummaryResponse) (title, icon string, c, tint fyne.ThemeColorName) {
 	switch {
 	case s.GetConflicts() > 0:
-		return plural(int(s.GetConflicts()), "conflict needs you", "conflicts need you"), theme.ErrorIcon()
+		return plural(int(s.GetConflicts()), "conflict needs you", "conflicts need you"), "alert",
+			theme.ColorNameError, colorNameBadge
 	case s.GetSyncingProjects() > 0:
-		return "Syncing " + plural(int(s.GetSyncingProjects()), "project", "projects"), theme.ViewRefreshIcon()
+		return "Syncing " + plural(int(s.GetSyncingProjects()), "project", "projects"), "sync",
+			theme.ColorNamePrimary, colorNameTint
 	case s.GetFirstScanFolders() > 0:
-		return "First scan of " + plural(int(s.GetFirstScanFolders()), "folder", "folders"),
-			theme.ViewRefreshIcon()
+		return "First scan of " + plural(int(s.GetFirstScanFolders()), "folder", "folders"), "sync",
+			theme.ColorNamePrimary, colorNameTint
 	}
 
-	return "Everything is in sync", theme.ConfirmIcon()
+	return "Everything is in sync", "check", theme.ColorNameSuccess, colorNameGoodTint
 }
 
 // homeSubtitle names the machine and says how each paired peer is.
@@ -141,7 +148,7 @@ func (h *homePage) attentionRows(snap *snapshot) []fyne.CanvasObject {
 		rows = append(rows, row(
 			[]fyne.CanvasObject{dot(colorBad), bold(plural(int(n), "conflict", "conflicts"))},
 			muted("two machines changed the same file"),
-			widget.NewButton("Resolve", func() { h.u.Show(PageConflicts) })))
+			secondary(widget.NewButton("Resolve", func() { h.u.Show(PageConflicts) }))))
 	}
 
 	for _, p := range snap.peers {
@@ -152,7 +159,7 @@ func (h *homePage) attentionRows(snap *snapshot) []fyne.CanvasObject {
 		rows = append(rows, row(
 			[]fyne.CanvasObject{dot(colorAccent), bold(nameOr(p.GetName(), shortID(p.GetId())))},
 			muted("asks to pair with this machine"),
-			widget.NewButton("Review", func() { h.u.Show(PageDevices) })))
+			secondary(widget.NewButton("Review", func() { h.u.Show(PageDevices) }))))
 	}
 
 	for _, p := range snap.peers {
@@ -163,7 +170,7 @@ func (h *homePage) attentionRows(snap *snapshot) []fyne.CanvasObject {
 		rows = append(rows, row(
 			[]fyne.CanvasObject{dot(colorWarn), bold(nameOr(p.GetName(), shortID(p.GetId())))},
 			muted("needs an upgrade to sync with this machine"),
-			widget.NewButton("Show", func() { h.u.Show(PageDevices) })))
+			secondary(widget.NewButton("Show", func() { h.u.Show(PageDevices) }))))
 	}
 
 	for _, f := range snap.report.GetFolders() {
@@ -176,7 +183,7 @@ func (h *homePage) attentionRows(snap *snapshot) []fyne.CanvasObject {
 		rows = append(rows, row(
 			[]fyne.CanvasObject{dot(colorIdle), bold(folderName(f.GetPath()))},
 			muted("is missing; is its disk mounted?"),
-			widget.NewButton("Show", func() { h.u.ShowFolder(id) })))
+			secondary(widget.NewButton("Show", func() { h.u.ShowFolder(id) }))))
 	}
 
 	return append(rows, h.largeRows(snap)...)
@@ -219,7 +226,7 @@ func (h *homePage) largeRows(snap *snapshot) []fyne.CanvasObject {
 				muted(folderName(snap.folder(g.folderID).GetPath())),
 			},
 			muted(fmt.Sprintf("%s waiting · %s", plural(g.n, "large file", "large files"), size(g.bytes))),
-			widget.NewButton("Review", func() { h.u.ShowProject(g.folderID, g.project, true) })))
+			secondary(widget.NewButton("Review", func() { h.u.ShowProject(g.folderID, g.project, true) }))))
 	}
 
 	return rows
@@ -256,8 +263,8 @@ func (h *homePage) activeRows(snap *snapshot) []fyne.CanvasObject {
 
 		rows = append(rows, row(
 			[]fyne.CanvasObject{
-				dot(projectColor(snap, a.folder, a.p)),
-				link(name, func() { h.u.ShowProject(folderID, name, false) }),
+				ringDot(projectDot(snap, a.folder, a.p)),
+				newTapLabel(name, fyne.TextStyle{Bold: true}, func() { h.u.ShowProject(folderID, name, false) }),
 				muted(folderName(a.folder.GetPath())),
 			},
 			muted("changed "+clock(a.p.GetLastActivity().AsTime(), snap.now))))
@@ -288,5 +295,5 @@ func (h *homePage) deviceRows(snap *snapshot) []fyne.CanvasObject {
 		rows = append(rows, muted("No devices paired yet."))
 	}
 
-	return append(rows, link("Manage devices", func() { h.u.Show(PageDevices) }))
+	return append(rows, hyperlink("Manage devices", func() { h.u.Show(PageDevices) }))
 }

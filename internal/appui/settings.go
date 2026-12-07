@@ -12,7 +12,8 @@ import (
 )
 
 // settingsPage holds what is rarely needed, a tab each: devices, parent
-// folders, global rules, the trash, the rule history and diagnostics.
+// folders, global rules, the trash, the rule history, the appearance and
+// diagnostics.
 type settingsPage struct {
 	u   *UI
 	obj fyne.CanvasObject
@@ -25,6 +26,7 @@ type settingsPage struct {
 	rules   *rulesPanel
 	trash   *trashView
 	history *historyPanel
+	look    *appearanceView
 	diag    *diagnosticsView
 }
 
@@ -35,25 +37,27 @@ func newSettingsPage(u *UI) *settingsPage {
 		trash: newTrashView(u, "Files peers deleted or overwrote, versions a resolved conflict replaced, "+
 			"and opted-out projects, kept for 30 days. A restored file syncs to every peer."),
 		history: newHistoryPanel(u, []historyScope{everything()}),
+		look:    newAppearanceView(u.App, func() { u.Go(u.Refresh) }),
 		diag:    newDiagnosticsView(),
 	}
 
 	p.loaders = map[string]loader{
 		PageDevices: p.peers, PageFolders: p.folders, PageGlobalRules: p.rules,
-		PageTrash: p.trash, PageHistory: p.history, PageDiagnostics: p.diag,
+		PageTrash: p.trash, PageHistory: p.history, PageAppearance: p.look, PageDiagnostics: p.diag,
 	}
 
 	p.tabs = container.NewAppTabs(
-		container.NewTabItem(PageDevices, p.peers.content()),
-		container.NewTabItem(PageFolders, p.folders.content()),
-		container.NewTabItem(PageGlobalRules, container.NewVScroll(p.rules.obj)),
-		container.NewTabItem(PageTrash, p.trash.content()),
-		container.NewTabItem(PageHistory, p.history.obj),
-		container.NewTabItem(PageDiagnostics, container.NewVScroll(p.diag.obj)),
+		container.NewTabItem(PageDevices, pad(16, 16, 0, 0, p.peers.content())),
+		container.NewTabItem(PageFolders, pad(16, 16, 0, 0, p.folders.content())),
+		container.NewTabItem(PageGlobalRules, pad(16, 16, 0, 0, container.NewVScroll(p.rules.obj))),
+		container.NewTabItem(PageTrash, pad(16, 16, 0, 0, p.trash.content())),
+		container.NewTabItem(PageHistory, pad(16, 16, 0, 0, p.history.obj)),
+		container.NewTabItem(PageAppearance, pad(16, 16, 0, 0, p.look.obj)),
+		container.NewTabItem(PageDiagnostics, pad(16, 16, 0, 0, container.NewVScroll(p.diag.obj))),
 	)
 	p.tabs.OnSelected = func(*container.TabItem) { u.Go(u.Refresh) }
 
-	p.obj = container.NewPadded(container.NewBorder(heading("Settings"), nil, nil, nil, p.tabs))
+	p.obj = pad(24, 0, 36, 36, container.NewBorder(pad(0, 12, 0, 0, heading("Settings")), nil, nil, nil, p.tabs))
 
 	return &p
 }
@@ -158,4 +162,85 @@ func (v *diagnosticsView) load(ctx context.Context, s *app.Session, snap *snapsh
 			"psync never removes a lock; remove it once no git command runs.", rows...)}
 		v.locks.Refresh()
 	}, nil
+}
+
+// appearanceView picks whether the app is light, dark, or follows the
+// desktop. The choice is kept in the app's preferences.
+type appearanceView struct {
+	a      fyne.App
+	obj    fyne.CanvasObject
+	choice *widget.RadioGroup
+}
+
+var appearanceLabels = []struct {
+	appearance Appearance
+	label      string
+}{
+	{AppearanceAuto, "Automatic"},
+	{AppearanceLight, "Light"},
+	{AppearanceDark, "Dark"},
+}
+
+// newAppearanceView makes the view; changed is called after the
+// appearance changed, to redraw what the theme does not redraw by itself.
+func newAppearanceView(a fyne.App, changed func()) *appearanceView {
+	v := appearanceView{a: a}
+
+	labels := make([]string, 0, len(appearanceLabels))
+	for _, l := range appearanceLabels {
+		labels = append(labels, l.label)
+	}
+
+	v.choice = widget.NewRadioGroup(labels, func(label string) {
+		for _, l := range appearanceLabels {
+			if l.label == label {
+				setAppearance(a, l.appearance)
+				changed()
+			}
+		}
+	})
+	v.choice.Required = true
+	v.showChoice(savedAppearance(a))
+
+	v.obj = container.NewVBox(panel(container.NewVBox(
+		subheading("Appearance"),
+		muted("Automatic follows the desktop's light or dark setting."),
+		v.choice,
+	)))
+
+	return &v
+}
+
+// showChoice shows an appearance as chosen, without saving it again.
+func (v *appearanceView) showChoice(ap Appearance) {
+	for _, l := range appearanceLabels {
+		if l.appearance == ap && v.choice.Selected != l.label {
+			on := v.choice.OnChanged
+			v.choice.OnChanged = nil
+			v.choice.SetSelected(l.label)
+			v.choice.OnChanged = on
+		}
+	}
+}
+
+func (v *appearanceView) load(context.Context, *app.Session, *snapshot) (func(), error) {
+	return func() { v.showChoice(savedAppearance(v.a)) }, nil
+}
+
+// savedAppearance is the appearance chosen last, automatic at first.
+func savedAppearance(a fyne.App) Appearance {
+	ap := Appearance(a.Preferences().StringWithFallback(prefAppearance, string(AppearanceAuto)))
+
+	switch ap {
+	case AppearanceAuto, AppearanceLight, AppearanceDark:
+		return ap
+	}
+
+	return AppearanceAuto
+}
+
+// setAppearance keeps an appearance and redraws the app in it.
+func setAppearance(a fyne.App, ap Appearance) {
+	a.Preferences().SetString(prefAppearance, string(ap))
+	a.Settings().SetTheme(Theme{Appearance: ap})
 }

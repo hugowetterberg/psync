@@ -25,9 +25,10 @@ type projectPage struct {
 
 	folderID, name string
 
-	folderLink *widget.Button
+	folderLink *tapLabel
 	title      *widget.Label
 	status     *widget.Label
+	statusDot  *dotView
 	more       *widget.Button
 	optOut     *fyne.MenuItem
 	optIn      *fyne.MenuItem
@@ -51,8 +52,10 @@ func newProjectPage(u *UI) *projectPage {
 			"A restored file syncs to every peer."),
 	}
 
-	p.folderLink = link("", func() { u.ShowFolder(p.folderID) })
-	p.folderLink.Alignment = widget.ButtonAlignLeading
+	p.folderLink = newTapLabel("", fyne.TextStyle{}, func() { u.ShowFolder(p.folderID) })
+	p.folderLink.Importance = widget.LowImportance
+	p.folderLink.SizeName = theme.SizeNameCaptionText
+	p.statusDot = newDotView()
 
 	p.optOut = fyne.NewMenuItem("Opt out…", func() {
 		folderID, name := p.folderID, p.name
@@ -70,14 +73,14 @@ func newProjectPage(u *UI) *projectPage {
 		})
 	})
 
-	p.more = widget.NewButtonWithIcon("", theme.MoreHorizontalIcon(), func() {
+	p.more = u.iconButton("more", "", func() {
 		menu := fyne.NewMenu("", p.optOut, p.optIn,
 			fyne.NewMenuItemSeparator(),
 			fyne.NewMenuItem("Show the folder", func() { u.ShowFolder(p.folderID) }))
 		widget.ShowPopUpMenuAtRelativePosition(menu, u.Window.Canvas(), fyne.NewPos(0, p.more.Size().Height), p.more)
 	})
 
-	history := widget.NewButtonWithIcon("History", theme.HistoryIcon(), func() {
+	history := u.iconButton("history", "History", func() {
 		folderID, name := p.folderID, p.name
 		u.showHistory([]historyScope{
 			{label: "This project", match: func(c *localv1.RuleChange) bool {
@@ -92,17 +95,19 @@ func newProjectPage(u *UI) *projectPage {
 	})
 
 	p.tabs = container.NewAppTabs(
-		container.NewTabItem(tabOverview, container.NewVScroll(p.overview)),
-		container.NewTabItem(tabRules, container.NewVScroll(container.NewVBox(p.large, p.rules.obj))),
-		container.NewTabItem(tabDeleted, p.trash.content()),
+		container.NewTabItem(tabOverview, container.NewVScroll(pad(16, 16, 0, 0, p.overview))),
+		container.NewTabItem(tabRules, container.NewVScroll(pad(16, 16, 0, 0,
+			container.NewVBox(p.large, p.rules.obj)))),
+		container.NewTabItem(tabDeleted, pad(16, 0, 0, 0, p.trash.content())),
 	)
 	p.tabs.OnSelected = func(*container.TabItem) { u.Go(u.Refresh) }
 
+	status := container.NewBorder(nil, nil, pad(0, 0, 8, 0, p.statusDot), nil, p.status)
 	header := container.NewBorder(nil, nil, nil,
-		container.NewCenter(container.NewHBox(history, p.more)),
-		container.NewVBox(container.NewHBox(p.folderLink), p.title, p.status))
+		container.NewVBox(container.NewHBox(secondary(history), secondary(p.more))),
+		container.NewVBox(p.folderLink, p.title, status))
 
-	p.obj = container.NewPadded(container.NewBorder(header, nil, nil, nil, p.tabs))
+	p.obj = pad(24, 0, 36, 36, container.NewBorder(pad(0, 12, 0, 0, header), nil, nil, nil, p.tabs))
 
 	return &p
 }
@@ -194,6 +199,7 @@ func (p *projectPage) show(snap *snapshot) {
 	}
 
 	p.status.SetText(projectSummary(snap, proj) + peerLine(p.peers))
+	p.statusDot.set(projectDot(snap, folder, proj))
 
 	rows := []fyne.CanvasObject{row([]fyne.CanvasObject{muted("State")}, widget.NewLabel(stateLine(snap, proj)))}
 	rows = append(rows, peerRows...)
@@ -294,7 +300,7 @@ func (p *projectPage) showLarge(snap *snapshot) {
 				highButton("Approve", func() { p.approveLarge(f) })))
 		}
 
-		rows = append(rows, link("Approve a pattern…", p.approvePattern))
+		rows = append(rows, hyperlink("Approve a pattern…", p.approvePattern))
 
 		p.large.Objects = []fyne.CanvasObject{banner(container.NewVBox(rows...))}
 	}

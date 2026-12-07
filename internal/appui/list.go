@@ -2,10 +2,15 @@ package appui
 
 import (
 	"fmt"
+	"image/color"
+	"strings"
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
@@ -57,6 +62,17 @@ func newPicker[T any](line, key func(T) string, onSelect func(T, bool)) *picker[
 	}
 
 	return &p
+}
+
+// template draws each item with its own objects instead of a line of
+// text; Line still gives the text, for tests.
+func (p *picker[T]) template(create func() fyne.CanvasObject, update func(T, fyne.CanvasObject)) {
+	p.List.CreateItem = create
+	p.List.UpdateItem = func(id widget.ListItemID, o fyne.CanvasObject) {
+		if id < len(p.items) {
+			update(p.items[id], o)
+		}
+	}
 }
 
 // set replaces the items, keeping the selection on the item with the
@@ -179,6 +195,14 @@ func bold(text string) *widget.Label {
 	return widget.NewLabelWithStyle(text, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 }
 
+// mutedMono is quiet monospaced text, such as a list of patterns.
+func mutedMono(text string) *widget.Label {
+	l := mono(text)
+	l.Importance = widget.LowImportance
+
+	return l
+}
+
 func mono(text string) *widget.Label {
 	l := widget.NewLabelWithStyle(text, fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
 	l.Truncation = fyne.TextTruncateEllipsis
@@ -186,12 +210,12 @@ func mono(text string) *widget.Label {
 	return l
 }
 
-// link is a quiet button that goes somewhere.
-func link(text string, tapped func()) *widget.Button {
-	b := widget.NewButton(text, tapped)
-	b.Importance = widget.LowImportance
+// hyperlink is text in the accent colour that goes somewhere in the app.
+func hyperlink(text string, tapped func()) *widget.Hyperlink {
+	h := widget.NewHyperlink(text, nil)
+	h.OnTapped = tapped
 
-	return b
+	return h
 }
 
 // row lays out a line of a list: what is on the left, then what is on
@@ -206,24 +230,99 @@ func fill(main fyne.CanvasObject, right ...fyne.CanvasObject) fyne.CanvasObject 
 	return container.NewBorder(nil, nil, nil, container.NewHBox(right...), main)
 }
 
-// section is a titled panel of rows, with a quiet note under the title.
+// section is a titled panel of rows, as the design draws a card: the
+// title inset 16 px, a quiet note under it, and each row 16 px in from
+// the sides with a hairline above it that runs from edge to edge.
 func section(title, note string, rows ...fyne.CanvasObject) fyne.CanvasObject {
-	objs := []fyne.CanvasObject{subheading(title)}
+	head := []fyne.CanvasObject{subheading(title)}
 	if note != "" {
 		n := wrapped(note)
 		n.Importance = widget.LowImportance
-		objs = append(objs, n)
+		head = append(head, n)
+	}
+
+	return card(container.NewVBox(head...), rows...)
+}
+
+// card is a panel with a header and rows below it, divided by
+// hairlines.
+func card(header fyne.CanvasObject, rows ...fyne.CanvasObject) fyne.CanvasObject {
+	var objs []fyne.CanvasObject
+	if header != nil {
+		objs = append(objs, pad(4, 2, 8, 8, header))
 	}
 
 	for i, r := range rows {
-		if i > 0 || note != "" {
-			objs = append(objs, widget.NewSeparator())
+		// A group's label sits on its first row, with no line between,
+		// and the first row of a panel without a header has none above.
+		if (i > 0 || header != nil) && (i == 0 || !isGroupLabel(rows[i-1])) {
+			objs = append(objs, divider())
 		}
 
-		objs = append(objs, r)
+		if isGroupLabel(r) {
+			objs = append(objs, pad(8, 0, 8, 8, r))
+		} else {
+			objs = append(objs, pad(4, 4, 8, 8, r))
+		}
 	}
 
-	return panel(container.NewVBox(objs...))
+	return framed(container.New(layout.NewCustomPaddedLayout(4, 4, 0, 0), container.New(tightVBox{}, objs...)))
+}
+
+// framed draws a panel's rounded border round content, without
+// padding the content's sides: rows reach the border.
+func framed(content fyne.CanvasObject) fyne.CanvasObject {
+	return container.NewStack(newSurface(theme.ColorNameBackground, colorNameBorder, 12), content)
+}
+
+// divider is a hairline across a panel.
+func divider() fyne.CanvasObject {
+	return container.New(hairline{}, newSurface(theme.ColorNameSeparator, "", 0))
+}
+
+// tightVBox stacks objects with no gap between them, each at its own
+// height and the full width.
+type tightVBox struct{}
+
+// Layout implements fyne.Layout.
+func (tightVBox) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	y := float32(0)
+
+	for _, o := range objs {
+		if !o.Visible() {
+			continue
+		}
+
+		h := o.MinSize().Height
+		o.Move(fyne.NewPos(0, y))
+		o.Resize(fyne.NewSize(size.Width, h))
+		y += h
+	}
+}
+
+// MinSize implements fyne.Layout.
+func (tightVBox) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	var out fyne.Size
+
+	for _, o := range objs {
+		if !o.Visible() {
+			continue
+		}
+
+		m := o.MinSize()
+		out.Width = max(out.Width, m.Width)
+		out.Height += m.Height
+	}
+
+	return out
+}
+
+// secondary draws a button as the design's secondary button: the page's
+// background with a one-pixel border.
+func secondary(b *widget.Button) fyne.CanvasObject {
+	b.Importance = widget.LowImportance
+
+	return container.NewStack(newSurface(theme.ColorNameButton, theme.ColorNameInputBorder, 8), b)
 }
 
 // clock formats a time for people: the time of day today, "yesterday"
@@ -249,4 +348,138 @@ func clock(t, now time.Time) string {
 	}
 
 	return t.Format("2 Jan 2006")
+}
+
+// gap is empty room of a height.
+func gap(h float32) fyne.CanvasObject {
+	r := canvas.NewRectangle(color.Transparent)
+	r.SetMinSize(fyne.NewSize(0, h))
+
+	return r
+}
+
+// spacer is a flexible gap in a box.
+func spacer() fyne.CanvasObject {
+	return layout.NewSpacer()
+}
+
+// columns lays objects out side by side in equal columns with a gap
+// between them, each as tall as the tallest, as a CSS grid would.
+type columns struct {
+	gap float32
+}
+
+// Layout implements fyne.Layout.
+func (c *columns) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	if len(objs) == 0 {
+		return
+	}
+
+	w := (size.Width - c.gap*float32(len(objs)-1)) / float32(len(objs))
+
+	for i, o := range objs {
+		o.Move(fyne.NewPos(float32(i)*(w+c.gap), 0))
+		o.Resize(fyne.NewSize(w, size.Height))
+	}
+}
+
+// MinSize implements fyne.Layout.
+func (c *columns) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	var out fyne.Size
+
+	for _, o := range objs {
+		m := o.MinSize()
+		out.Width += m.Width
+		out.Height = max(out.Height, m.Height)
+	}
+
+	out.Width += c.gap * float32(max(len(objs)-1, 0))
+
+	return out
+}
+
+// tapLabel is text that does something when tapped, such as a project's
+// name in a list, with a pointing cursor.
+type tapLabel struct {
+	widget.Label
+
+	onTapped func()
+}
+
+var (
+	_ fyne.Tappable      = (*tapLabel)(nil)
+	_ desktop.Cursorable = (*tapLabel)(nil)
+)
+
+func newTapLabel(text string, style fyne.TextStyle, tapped func()) *tapLabel {
+	l := tapLabel{onTapped: tapped}
+	l.Text = text
+	l.TextStyle = style
+	l.ExtendBaseWidget(&l)
+
+	return &l
+}
+
+// Tapped implements fyne.Tappable.
+func (l *tapLabel) Tapped(*fyne.PointEvent) {
+	if l.onTapped != nil {
+		l.onTapped()
+	}
+}
+
+// Cursor implements desktop.Cursorable.
+func (l *tapLabel) Cursor() desktop.Cursor {
+	return desktop.PointerCursor
+}
+
+// groupLabel heads a group of rows in a panel.
+type groupLabel struct {
+	widget.Label
+}
+
+func newGroupLabel(text string) *groupLabel {
+	l := groupLabel{}
+	l.Text = strings.ToUpper(text)
+	l.TextStyle.Bold = true
+	l.Importance = widget.LowImportance
+	l.SizeName = theme.SizeNameCaptionText
+	l.ExtendBaseWidget(&l)
+
+	return &l
+}
+
+func isGroupLabel(o fyne.CanvasObject) bool {
+	_, ok := o.(*groupLabel)
+
+	return ok
+}
+
+// leftColumn lays out two objects side by side: the first at a fixed
+// width, the second taking the rest after a gap.
+type leftColumn struct {
+	width, gap float32
+}
+
+// Layout implements fyne.Layout.
+func (c *leftColumn) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	if len(objs) < 2 {
+		return
+	}
+
+	w := min(c.width, size.Width/2)
+	objs[0].Move(fyne.NewPos(0, 0))
+	objs[0].Resize(fyne.NewSize(w, size.Height))
+	objs[1].Move(fyne.NewPos(w+c.gap, 0))
+	objs[1].Resize(fyne.NewSize(size.Width-w-c.gap, size.Height))
+}
+
+// MinSize implements fyne.Layout.
+func (c *leftColumn) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	if len(objs) < 2 {
+		return fyne.NewSize(0, 0)
+	}
+
+	a, b := objs[0].MinSize(), objs[1].MinSize()
+
+	return fyne.NewSize(a.Width+c.gap+b.Width, max(a.Height, b.Height))
 }

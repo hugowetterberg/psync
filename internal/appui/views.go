@@ -93,7 +93,7 @@ func newConflictsView(u *UI) *conflictsView {
 	split := container.NewHSplit(left, right)
 	split.Offset = 0.35
 
-	v.obj = container.NewBorder(container.NewPadded(heading("Conflicts")), nil, nil, nil, split)
+	v.obj = pad(24, 0, 36, 36, container.NewBorder(pad(0, 12, 0, 0, heading("Conflicts")), nil, nil, nil, split))
 
 	return &v
 }
