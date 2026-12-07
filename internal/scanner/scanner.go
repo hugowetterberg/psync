@@ -417,31 +417,76 @@ func (s *Scanner) scanDir(
 
 	defer func() { <-s.sem }()
 
+	// A peer's change applied while the scan ran wins over what the scan
+	// saw before it, and the scan is made again to look at those paths
+	// against the index as it now is. Each attempt narrows the window.
+	var out *Result
+
+	for attempt := 1; ; attempt++ {
+		res, stale, err := s.scanOnce(ctx, f, name, dir, lim, hashed)
+		if err != nil {
+			return nil, err
+		}
+
+		out = mergeResults(out, res)
+
+		if !stale || attempt == maxScanAttempts {
+			return out, nil
+		}
+	}
+}
+
+// maxScanAttempts bounds how often a scan is made again because the index
+// changed under it.
+const maxScanAttempts = 3
+
+// mergeResults combines the attempts of one scan: the changes written by
+// each, the work all of them did, and the latest view of everything else.
+func mergeResults(prev, next *Result) *Result {
+	if prev == nil {
+		return next
+	}
+
+	next.Started = prev.Started
+	next.Visited += prev.Visited
+	next.Hashed += prev.Hashed
+	next.HashedBytes += prev.HashedBytes
+	next.Changes = append(prev.Changes, next.Changes...)
+	next.Untracked = append(prev.Untracked, next.Untracked...)
+
+	return next
+}
+
+// scanOnce is one attempt of scanDir. stale reports that some of what it
+// found was not written, because the index changed under it.
+func (s *Scanner) scanOnce(
+	ctx context.Context, f index.Folder, name, dir string, lim limits, hashed *atomic.Int64,
+) (_ *Result, stale bool, _ error) {
 	parent, err := os.OpenRoot(f.Path)
 	if err != nil {
-		return nil, fmt.Errorf("open parent folder: %w", err)
+		return nil, false, fmt.Errorf("open parent folder: %w", err)
 	}
 
 	defer func() { _ = parent.Close() }()
 
 	err = checkPrepared(parent)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	project, err := s.ix.Project(ctx, f.ID, name)
 	if err != nil {
-		return nil, fmt.Errorf("look up project: %w", err)
+		return nil, false, fmt.Errorf("look up project: %w", err)
 	}
 
 	engine, err := s.rules.Engine(ctx, f.FolderID, name)
 	if err != nil {
-		return nil, fmt.Errorf("load rules: %w", err)
+		return nil, false, fmt.Errorf("load rules: %w", err)
 	}
 
 	old, err := s.ix.EntriesUnder(ctx, project.ID, dir)
 	if err != nil {
-		return nil, fmt.Errorf("load indexed entries: %w", err)
+		return nil, false, fmt.Errorf("load indexed entries: %w", err)
 	}
 
 	w := walker{
@@ -467,7 +512,7 @@ func (s *Scanner) scanDir(
 	case errors.Is(err, errProjectGone):
 		// A nil root walks nothing, so every entry becomes a tombstone.
 	case err != nil:
-		return nil, err
+		return nil, false, err
 	default:
 		defer func() { _ = root.Close() }()
 	}
@@ -480,24 +525,24 @@ func (s *Scanner) scanDir(
 
 	err = s.onScanThread(w.walk(dir))
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	err = w.finish()
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	if dir == "" {
 		err := s.ix.SetScanned(ctx, project.ID, time.Now())
 		if err != nil {
-			return nil, fmt.Errorf("record scan time: %w", err)
+			return nil, false, fmt.Errorf("record scan time: %w", err)
 		}
 	}
 
 	w.res.Collisions, err = s.ix.Collisions(ctx, project.ID)
 	if err != nil {
-		return nil, fmt.Errorf("find collisions: %w", err)
+		return nil, false, fmt.Errorf("find collisions: %w", err)
 	}
 
 	w.res.Finished = time.Now()
@@ -515,7 +560,17 @@ func (s *Scanner) scanDir(
 		"errors", len(w.res.Errors),
 		"duration", w.res.Finished.Sub(w.res.Started))
 
-	return w.res, nil
+	// What was not written is not reported: the next attempt looks again.
+	if len(w.stale) > 0 {
+		w.res.Changes = slices.DeleteFunc(w.res.Changes, func(c Change) bool {
+			return w.stale[c.Path]
+		})
+		w.res.Untracked = slices.DeleteFunc(w.res.Untracked, func(p string) bool {
+			return w.stale[p]
+		})
+	}
+
+	return w.res, len(w.stale) > 0, nil
 }
 
 // errProjectGone is returned by openProject when the project no longer
@@ -676,6 +731,9 @@ type walker struct {
 	// them is turned into a tombstone.
 	unknown []string
 	pending []index.Change
+	// stale holds the paths whose changes were dropped because the index
+	// changed under the scan; the scan is made again.
+	stale map[string]bool
 	// flushErr is the first error writing a batch during the walk, which
 	// stops the walk.
 	flushErr error
@@ -1071,7 +1129,7 @@ func (w *walker) put(e, old index.Entry, hasOld bool) {
 		w.res.Changes = append(w.res.Changes, Change{Path: e.Path, Kind: e.Kind, Op: op})
 	}
 
-	w.pending = append(w.pending, index.Change{Entry: e, ContentChanged: changed})
+	w.pending = append(w.pending, w.guarded(index.Change{Entry: e, ContentChanged: changed}, old, hasOld))
 
 	if len(w.pending) >= batchSize {
 		err := w.flush()
@@ -1081,7 +1139,21 @@ func (w *walker) put(e, old index.Entry, hasOld bool) {
 	}
 }
 
-// flush writes the pending changes in one transaction.
+// guarded makes a change conditional on the entry still being the one
+// the scan compared with: a peer's change applied since the scan read the
+// index is not overwritten with what the scan saw before it.
+func (w *walker) guarded(c index.Change, old index.Entry, hasOld bool) index.Change {
+	c.Guarded = true
+
+	if hasOld {
+		c.ExpectSeq = old.Seq
+	}
+
+	return c
+}
+
+// flush writes the pending changes in one transaction, and notes the
+// paths that changed in the index meanwhile, whose changes were dropped.
 func (w *walker) flush() error {
 	if len(w.pending) == 0 {
 		return nil
@@ -1090,9 +1162,24 @@ func (w *walker) flush() error {
 	batch := w.pending
 	w.pending = nil
 
-	return offScanThread(func() error {
+	err := offScanThread(func() error {
 		return w.s.ix.Apply(w.ctx, w.project, batch)
 	})
+	if err != nil {
+		return err
+	}
+
+	for _, c := range batch {
+		if c.Skipped {
+			if w.stale == nil {
+				w.stale = make(map[string]bool)
+			}
+
+			w.stale[c.Entry.Path] = true
+		}
+	}
+
+	return nil
 }
 
 // finish turns every indexed path the walk did not see into a tombstone, or
@@ -1119,11 +1206,12 @@ func (w *walker) finish() error {
 
 		if w.engine.Ignore.Path(p, e.Kind == index.Dir).Matched {
 			w.res.Untracked = append(w.res.Untracked, p)
-			w.pending = append(w.pending, index.Change{Entry: e, Untrack: true})
+			w.pending = append(w.pending, w.guarded(index.Change{Entry: e, Untrack: true}, e, true))
 
 			continue
 		}
 
+		old := e
 		e.Deleted = true
 		e.Hash = nil
 		e.Target = ""
@@ -1131,7 +1219,7 @@ func (w *walker) finish() error {
 		e.IndexedNS = w.clock
 
 		w.res.Changes = append(w.res.Changes, Change{Path: p, Kind: e.Kind, Op: Deleted})
-		w.pending = append(w.pending, index.Change{Entry: e, ContentChanged: true})
+		w.pending = append(w.pending, w.guarded(index.Change{Entry: e, ContentChanged: true}, old, true))
 	}
 
 	return w.flush()

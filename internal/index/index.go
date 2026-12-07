@@ -360,6 +360,16 @@ type Change struct {
 	// paths that a rule now ignores: they stay on disk and every peer
 	// keeps its copy.
 	Untrack bool
+	// Guarded makes the write conditional on the entry still being what
+	// the writer read: sequence number ExpectSeq, or no row at all when
+	// ExpectSeq is 0 (sequence numbers are never 0). A scan reads the
+	// index when it starts and writes what it found as it goes; a peer's
+	// change applied in between must not be overwritten with what the scan
+	// saw before it. A change whose entry has moved on is not written,
+	// and Skipped is set.
+	Guarded   bool
+	ExpectSeq int64
+	Skipped   bool
 }
 
 // Apply writes changes to a project's entries in one transaction. New
@@ -435,9 +445,32 @@ ON CONFLICT(project, path) DO UPDATE SET
 
 	defer func() { _ = upsert.Close() }()
 
+	current, err := tx.PrepareContext(ctx,
+		`SELECT seq FROM entry WHERE project = ? AND path = ?`)
+	if err != nil {
+		return fmt.Errorf("prepare entry read: %w", err)
+	}
+
+	defer func() { _ = current.Close() }()
+
 	for i := range changes {
 		c := &changes[i]
 		e := &c.Entry
+
+		if c.Guarded {
+			var have int64
+
+			err := current.QueryRowContext(ctx, project, e.Path).Scan(&have)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return fmt.Errorf("read entry %q: %w", e.Path, err)
+			}
+
+			if have != c.ExpectSeq {
+				c.Skipped = true
+
+				continue
+			}
+		}
 
 		if c.Untrack {
 			_, err := tx.ExecContext(ctx,

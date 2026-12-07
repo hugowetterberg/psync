@@ -1038,3 +1038,87 @@ func TestFirstScanIsNotThrottledByEntries(t *testing.T) {
 		t.Errorf("a later scan took %v; the entry rate should hold it to about 2 s", d)
 	}
 }
+
+// A peer's change applied to the index while a scan runs is not
+// overwritten with what the scan saw before it: the scan's write of the
+// path is dropped, and the scan made again finds the tree and the index
+// agreeing. Without that, the scan would give the applied content a new
+// sequence number, which the engine takes for a local change and gives a
+// version of this machine's.
+func TestScanDoesNotOverwriteAnApplyMadeMeanwhile(t *testing.T) {
+	// Ten files to hash at ten a second hold the scan open for about a
+	// second before it reaches z.txt.
+	e := newEnv(t, WithFileRate(10))
+
+	names := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"}
+	for _, n := range names {
+		e.write("proj/"+n+".txt", "first")
+	}
+
+	e.write("proj/z.txt", "first")
+	e.scan("proj")
+
+	for _, n := range names {
+		e.write("proj/"+n+".txt", "second, longer")
+	}
+
+	project, err := e.ix.Project(t.Context(), e.folder.ID, "proj")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	applied := make(chan int64, 1)
+
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+
+		// What an apply does: the new content in place, then the index
+		// row for it.
+		e.write("proj/z.txt", "from a peer")
+
+		var st unix.Stat_t
+
+		err := unix.Lstat(e.path("proj/z.txt"), &st)
+		if err != nil {
+			t.Error(err)
+			close(applied)
+
+			return
+		}
+
+		changes := []index.Change{{
+			Entry: index.Entry{
+				Path: "z.txt", Kind: index.File, Hash: hashOf("from a peer"),
+				Size: st.Size, MtimeNS: st.Mtim.Nano(), CtimeNS: st.Ctim.Nano(),
+				Inode: st.Ino, Dev: st.Dev, IndexedNS: time.Now().UnixNano(),
+			},
+			ContentChanged: true,
+		}}
+
+		err = e.ix.Apply(context.Background(), project.ID, changes)
+		if err != nil {
+			t.Error(err)
+			close(applied)
+
+			return
+		}
+
+		applied <- changes[0].Entry.Seq
+	}()
+
+	res := e.scan("proj")
+
+	seq, ok := <-applied
+	if !ok {
+		return
+	}
+
+	if op, found := changeMap(res)["z.txt"]; found {
+		t.Errorf("the scan reported the applied file as a local change: %s", op)
+	}
+
+	got := e.entries("proj")["z.txt"]
+	if got.Seq != seq || string(got.Hash) != string(hashOf("from a peer")) {
+		t.Errorf("z.txt = seq %d, want the apply's %d", got.Seq, seq)
+	}
+}

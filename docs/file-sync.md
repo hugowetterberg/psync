@@ -39,6 +39,14 @@ concurrently.
   belongs to, so an entry is unstamped exactly when the two differ.
 - An entry with an intent row is neither stamped nor announced (see
   [Applying](#applying)).
+- A scan compares the tree with the index as it read it when it started,
+  so each of its writes is conditional on the entry still having the
+  sequence number it compared with. A peer's change applied meanwhile
+  is never overwritten with what the scan saw before it, which would give
+  the applied content a new sequence number, and so a version of this
+  machine's. The scan's dropped writes are left out of its result, and
+  the scan is made again, up to three times, to look at those paths
+  against the index as it now is.
 - Versions are stored as JSON objects in `entry_version`, with the peer
   that made the version (`modified_by`), which breaks equal mtimes.
 
