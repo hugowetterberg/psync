@@ -81,10 +81,17 @@ certificate reaches it. Every peer follows every paired peer:
   names the followed peer's index ID (the `index_id` file sync uses); a
   follower whose cursor names another index gets everything again.
 - The follower merges each batch, records the cursor in `rule_peer`, and
-  calls `Ack` with it.
+  calls `Ack` with it, and with its own index ID and highest sequence
+  number. The rows it merged got sequence numbers of its own, and it
+  sends them back.
 - A tombstone is dropped once every paired peer has acknowledged a
-  sequence number at or beyond it. With no paired peer, tombstones are
-  dropped at once. Forgetting a peer removes its acknowledgement and ends
+  sequence number at or beyond it, and this machine has received that
+  peer's rows as far as the peer had got when it acknowledged. Until
+  then the peer may still be sending an older version of the rule, merged
+  before the deletion, which without the tombstone would come back as a
+  rule this machine never had. A peer that does not report its own
+  position (an older build) is not waited for. With no paired peer,
+  tombstones are dropped at once. Forgetting a peer removes its acknowledgement and ends
   its streams.
 
 A peer that answers `Unimplemented` is asked again at the next dial

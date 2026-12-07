@@ -67,6 +67,14 @@ message AckRequest {
   string index_id = 1;
   // The caller has merged every row up to this sequence number.
   uint64 seq = 2;
+  // The caller's own rule index and its highest sequence number when it
+  // acknowledged: the rows it merged get sequence numbers of its own and
+  // are sent back. The followed peer releases a tombstone only once it has
+  // received the caller's rows that far, so that an older version of the
+  // rule still on its way cannot come back as a new rule. 0 from a peer
+  // that predates the field.
+  string own_index_id = 3;
+  uint64 own_seq = 4;
 }
 
 message AckResponse {}

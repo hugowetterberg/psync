@@ -7,7 +7,8 @@
 // changed after the follower's cursor, tombstones included, and then each
 // change as it is committed. The follower merges the rows (see
 // rules.Store.Merge) and acknowledges them with Ack; a tombstone is
-// released once every paired peer has acknowledged it.
+// released once every paired peer has acknowledged it and this machine has
+// received what each peer sent back of it (see Engine.promote).
 package rulesync
 
 import (
@@ -58,6 +59,11 @@ type Options struct {
 	// MaintenanceInterval is how often tombstones are released besides
 	// on every acknowledgement.
 	MaintenanceInterval time.Duration
+
+	// BeforeMerge, if set, is called with the peer before a batch of its
+	// rows is merged, and the merge waits for it to return. For tests, to
+	// hold a peer's rows back.
+	BeforeMerge func(peer string)
 }
 
 // Engine is the rule replication subsystem of a daemon.
@@ -350,6 +356,10 @@ func (e *Engine) receive(
 	ctx context.Context, client peerv1connect.RuleSyncServiceClient, peer string,
 	msg *peerv1.FollowResponse,
 ) error {
+	if e.opts.BeforeMerge != nil {
+		e.opts.BeforeMerge(peer)
+	}
+
 	rows := make([]rules.Row, 0, len(msg.GetRules()))
 
 	for _, r := range msg.GetRules() {
@@ -373,10 +383,23 @@ func (e *Engine) receive(
 		return err
 	}
 
-	_, err = client.Ack(ctx, &peerv1.AckRequest{IndexId: msg.GetIndexId(), Seq: uint64(upTo)})
+	// How far this machine's own rules have got, the merged rows
+	// included: the peer keeps its tombstones until it has received them.
+	own, err := e.rules.MaxSeq(ctx)
+	if err != nil {
+		return fmt.Errorf("read own rule sequence: %w", err)
+	}
+
+	_, err = client.Ack(ctx, &peerv1.AckRequest{
+		IndexId: msg.GetIndexId(), Seq: wireSeq(upTo),
+		OwnIndexId: e.indexID, OwnSeq: wireSeq(own),
+	})
 	if err != nil {
 		return fmt.Errorf("acknowledge rules: %w", err)
 	}
+
+	// The cursor moved on: an acknowledgement waiting for it may count now.
+	e.release(ctx)
 
 	return nil
 }
@@ -539,15 +562,28 @@ func (e *Engine) Ack(ctx context.Context, req *peerv1.AckRequest) (*peerv1.AckRe
 	}
 
 	seq := int64(min(req.GetSeq(), math.MaxInt64))
+	ownSeq := int64(min(req.GetOwnSeq(), math.MaxInt64))
 
-	_, err := e.db.ExecContext(ctx, `
-INSERT INTO rule_peer(peer, ack_index_id, ack_seq) VALUES (?, ?, ?)
+	// An acknowledgement already held that has become safe counts before
+	// it is replaced by this one, which may have to wait.
+	err := e.promote(ctx)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+
+	_, err = e.db.ExecContext(ctx, `
+INSERT INTO rule_peer(peer, ack_index_id, ack_seq, ack_peer_index_id, ack_peer_seq)
+VALUES (?, ?, ?, ?, ?)
 ON CONFLICT(peer) DO UPDATE SET
+       release_seq = CASE WHEN ack_index_id = excluded.ack_index_id
+                          THEN release_seq ELSE 0 END,
        ack_seq = CASE WHEN ack_index_id = excluded.ack_index_id
                       THEN max(ack_seq, excluded.ack_seq)
                       ELSE excluded.ack_seq END,
-       ack_index_id = excluded.ack_index_id`,
-		caller.ID, e.indexID, seq)
+       ack_index_id = excluded.ack_index_id,
+       ack_peer_index_id = excluded.ack_peer_index_id,
+       ack_peer_seq = excluded.ack_peer_seq`,
+		caller.ID, e.indexID, seq, req.GetOwnIndexId(), ownSeq)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal,
 			fmt.Errorf("record acknowledgement: %w", err))
@@ -558,9 +594,37 @@ ON CONFLICT(peer) DO UPDATE SET
 	return &peerv1.AckResponse{}, nil
 }
 
-// release drops the tombstones every paired peer has acknowledged.
+// promote makes the peers' acknowledgements count for releasing
+// tombstones once this machine has received each peer's own rules as far
+// as the peer had got when it acknowledged. Until then the peer may still
+// send an older version of a rule, merged from this machine before it was
+// deleted, and without the tombstone it would come back as a new rule.
+// An acknowledgement that does not say how far the peer had got counts at
+// once.
+func (e *Engine) promote(ctx context.Context) error {
+	_, err := e.db.ExecContext(ctx, `
+UPDATE rule_peer SET release_seq = ack_seq
+WHERE ack_index_id = ? AND ack_seq > release_seq
+  AND (ack_peer_seq = 0
+       OR (recv_index_id = ack_peer_index_id AND recv_seq >= ack_peer_seq))`,
+		e.indexID)
+	if err != nil {
+		return fmt.Errorf("count acknowledgements: %w", err)
+	}
+
+	return nil
+}
+
+// release drops the tombstones every paired peer has acknowledged, and
+// whose rows this machine has received since (see promote).
 func (e *Engine) release(ctx context.Context) {
-	through, err := e.acknowledged(ctx)
+	err := e.promote(ctx)
+
+	var through int64
+	if err == nil {
+		through, err = e.acknowledged(ctx)
+	}
+
 	if err == nil {
 		var n int64
 
@@ -575,8 +639,8 @@ func (e *Engine) release(ctx context.Context) {
 	}
 }
 
-// acknowledged is the sequence number every paired peer has merged this
-// machine's rules up to.
+// acknowledged is the sequence number up to which every paired peer has
+// merged this machine's rules, and sent back what it merged.
 func (e *Engine) acknowledged(ctx context.Context) (int64, error) {
 	var (
 		through sql.NullInt64
@@ -584,7 +648,7 @@ func (e *Engine) acknowledged(ctx context.Context) (int64, error) {
 	)
 
 	err := e.db.QueryRowContext(ctx, `
-SELECT min(CASE WHEN r.ack_index_id = ? THEN r.ack_seq ELSE 0 END), count(*)
+SELECT min(CASE WHEN r.ack_index_id = ? THEN r.release_seq ELSE 0 END), count(*)
 FROM peer p LEFT JOIN rule_peer r ON r.peer = p.id
 WHERE p.approved = 1 AND p.approved_by_peer = 1`, e.indexID).Scan(&through, &n)
 	if err != nil {

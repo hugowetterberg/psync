@@ -289,7 +289,15 @@ type AckRequest struct {
 	// The followed peer's index the sequence number belongs to.
 	IndexId string `protobuf:"bytes,1,opt,name=index_id,json=indexId,proto3" json:"index_id,omitempty"`
 	// The caller has merged every row up to this sequence number.
-	Seq           uint64 `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
+	Seq uint64 `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
+	// The caller's own rule index and its highest sequence number when it
+	// acknowledged: the rows it merged get sequence numbers of its own and
+	// are sent back. The followed peer releases a tombstone only once it has
+	// received the caller's rows that far, so that an older version of the
+	// rule still on its way cannot come back as a new rule. 0 from a peer
+	// that predates the field.
+	OwnIndexId    string `protobuf:"bytes,3,opt,name=own_index_id,json=ownIndexId,proto3" json:"own_index_id,omitempty"`
+	OwnSeq        uint64 `protobuf:"varint,4,opt,name=own_seq,json=ownSeq,proto3" json:"own_seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -334,6 +342,20 @@ func (x *AckRequest) GetIndexId() string {
 func (x *AckRequest) GetSeq() uint64 {
 	if x != nil {
 		return x.Seq
+	}
+	return 0
+}
+
+func (x *AckRequest) GetOwnIndexId() string {
+	if x != nil {
+		return x.OwnIndexId
+	}
+	return ""
+}
+
+func (x *AckRequest) GetOwnSeq() uint64 {
+	if x != nil {
+		return x.OwnSeq
 	}
 	return 0
 }
@@ -404,11 +426,14 @@ const file_psync_peer_v1_rules_proto_rawDesc = "" +
 	"\x03seq\x18\f \x01(\x04R\x03seq\x1a:\n" +
 	"\fVersionEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x04R\x05value:\x028\x01\"9\n" +
+	"\x05value\x18\x02 \x01(\x04R\x05value:\x028\x01\"t\n" +
 	"\n" +
 	"AckRequest\x12\x19\n" +
 	"\bindex_id\x18\x01 \x01(\tR\aindexId\x12\x10\n" +
-	"\x03seq\x18\x02 \x01(\x04R\x03seq\"\r\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq\x12 \n" +
+	"\fown_index_id\x18\x03 \x01(\tR\n" +
+	"ownIndexId\x12\x17\n" +
+	"\aown_seq\x18\x04 \x01(\x04R\x06ownSeq\"\r\n" +
 	"\vAckResponse2\x98\x01\n" +
 	"\x0fRuleSyncService\x12G\n" +
 	"\x06Follow\x12\x1c.psync.peer.v1.FollowRequest\x1a\x1d.psync.peer.v1.FollowResponse0\x01\x12<\n" +

@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/hugowetterberg/psync/internal/daemontest"
 	localv1 "github.com/hugowetterberg/psync/internal/gen/psync/local/v1"
 	"github.com/hugowetterberg/psync/internal/index"
+	"github.com/hugowetterberg/psync/internal/rulesync"
 	"github.com/hugowetterberg/psync/internal/scanner"
 )
 
@@ -29,16 +32,23 @@ const (
 type peer struct {
 	*daemontest.Instance
 
-	t      *testing.T
-	name   string
-	root   string
-	folder index.Folder
+	t        *testing.T
+	name     string
+	root     string
+	folder   index.Folder
+	ruleOpts rulesync.Options
 }
 
 func startPeer(t *testing.T, name string) *peer {
 	t.Helper()
 
-	p := peer{t: t, name: name, root: filepath.Join(t.TempDir(), "tree-"+name)}
+	return startPeerWith(t, name, rulesync.Options{})
+}
+
+func startPeerWith(t *testing.T, name string, opts rulesync.Options) *peer {
+	t.Helper()
+
+	p := peer{t: t, name: name, root: filepath.Join(t.TempDir(), "tree-"+name), ruleOpts: opts}
 
 	err := os.MkdirAll(filepath.Join(p.root, project), 0o755)
 	if err != nil {
@@ -64,6 +74,7 @@ func (p *peer) start(cfg config.Config) {
 	p.Instance = daemontest.Start(p.t, p.name,
 		daemontest.WithConfig(cfg),
 		daemontest.WithLargeFileLimit(largeLimit),
+		daemontest.WithRuleSync(p.ruleOpts),
 		daemontest.WithLogLevel(logLevel()))
 
 	// A restart must come back on the same port: the other peers know
@@ -493,5 +504,100 @@ func TestUndoFromHistory(t *testing.T) {
 
 	if got := hist.GetChanges()[0]; !got.GetFromPeer() || got.GetActor() != b.ID() {
 		t.Errorf("a's latest change: %v", got)
+	}
+}
+
+// TestDeletedRuleDoesNotComeBack: a peer sends back the rules it merges.
+// A tombstone is kept until those have arrived, or a version of the rule
+// from before it was deleted, still on its way back, would be taken for a
+// rule this machine never had, and the rule would come back.
+func TestDeletedRuleDoesNotComeBack(t *testing.T) {
+	ctx := t.Context()
+
+	var (
+		hold    atomic.Bool
+		release = make(chan struct{})
+		once    sync.Once
+	)
+
+	unhold := func() {
+		once.Do(func() {
+			hold.Store(false)
+			close(release)
+		})
+	}
+
+	a := startPeerWith(t, "a", rulesync.Options{
+		BeforeMerge: func(string) {
+			if hold.Load() {
+				<-release
+			}
+		},
+	})
+	b := startPeer(t, "b")
+
+	daemontest.Pair(t, a.Instance, b.Instance)
+
+	// Cleanups run last first: a's merging is released before the
+	// daemons are stopped, or stopping a would wait for it.
+	t.Cleanup(unhold)
+
+	// From here a merges nothing of b's: what b sends back stays on its
+	// way.
+	hold.Store(true)
+
+	id := addRule(t, a, localv1.RuleKind_RULE_KIND_IGNORE, global, "*.tmp")
+	eventually(t, "b has the rule", hasRule(b, id, "RULE_KIND_IGNORE *.tmp"))
+
+	_, err := a.Client.Rules.UpdateRule(ctx, &localv1.UpdateRuleRequest{
+		Id: id, Pattern: "*.temp", Actor: "test",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	eventually(t, "b has the edit", hasRule(b, id, "RULE_KIND_IGNORE *.temp"))
+
+	_, err = a.Client.Rules.DeleteRule(ctx, &localv1.DeleteRuleRequest{Id: id, Actor: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	eventually(t, "b drops the rule", func() bool { return len(b.rules()) == 0 })
+	eventually(t, "b acknowledges the deletion", func() bool {
+		var acked bool
+
+		err := a.Daemon.DB().QueryRowContext(ctx, `
+SELECT coalesce(max(ack_seq), 0) >= coalesce((SELECT max(seq) FROM rule), 0) FROM rule_peer`).Scan(&acked)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return acked
+	})
+
+	if a.storedRows() == 0 {
+		t.Fatal("a released the tombstone before b's rows arrived")
+	}
+
+	unhold()
+
+	eventually(t, "tombstones are released", func() bool {
+		return a.storedRows() == 0 && b.storedRows() == 0
+	})
+
+	if rules := a.rules(); len(rules) != 0 {
+		t.Errorf("the deleted rule came back on a: %v", rules)
+	}
+
+	hist, err := a.Client.Rules.ListRuleHistory(ctx, &localv1.ListRuleHistoryRequest{RuleId: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range hist.GetChanges() {
+		if c.GetFromPeer() {
+			t.Errorf("a recorded a change from b: %v", c)
+		}
 	}
 }
