@@ -1,5 +1,20 @@
 # psync
 
+> **psync has moved into [Ladulås](https://github.com/hugowetterberg/ladulas).**
+> The daemon is `ladulas-sync`, behind `ladulasd`, which terminates the peer
+> TLS and routes sync between the machines Ladulås has paired: there is no
+> pairing, identity or certificate of psync's own any more, and the tier a
+> machine was paired into decides whether it syncs and administers. The
+> command line is `ladulas sync …` (no `psync` alias), the MCP tools are
+> reached through `ladulas sync mcp`, and the desktop application is the
+> Sync page of `ladulas gui`, on the one tray. The first `ladulas-sync
+> migrate` on a machine imports this machine's parent folders, rules,
+> opt-outs and pauses from psync's database, read in place and left there,
+> and stops `psync.service`; history does not come across. Projects are
+> also Ladulås's shared noun now: commit cards name them, published
+> commands run in them, and agents talk in a room per project. This
+> repository will be archived; new work goes to Ladulås.
+
 psync keeps folders of projects in sync between your machines. You register
 a **parent folder**, such as `~/Projects`, and every directory directly
 inside it is a **project** that syncs to every paired machine that has the
